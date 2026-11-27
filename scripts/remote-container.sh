@@ -119,5 +119,5 @@ printf '%s\n' "$image" > .current-image
 log deployed
 echo "Deployed $image"
 
-# Keep a week of images around for fast rollbacks.
-docker image prune -af --filter "until=168h" >/dev/null 2>&1 || true
+# Image retention is managed separately. This can be a shared production host;
+# a deploy must preserve rollback images and other applications' cached images.

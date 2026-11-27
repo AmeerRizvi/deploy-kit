@@ -190,7 +190,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
                 <label>GitHub OIDC subjects, one per line. <code>*</code> matches anything.</label>
                 <textarea name="subjects" class="mono">{current.allowedSubjects.join("\n")}</textarea>
                 <p class="muted">
-                  Deploy job: <code>repo:{app.repo}:environment:production</code> · Build job on main: <code>repo:{app.repo}:ref:refs/heads/main</code>
+                  Use the exact subject from GitHub. Immutable subjects include owner and repository IDs (<code>owner@123/repo@456</code>). Legacy deploy job: <code>repo:{app.repo}:environment:production</code> · Build job on main: <code>repo:{app.repo}:ref:refs/heads/main</code>
                 </p>
                 <p><button>Save access</button></p>
               </form>

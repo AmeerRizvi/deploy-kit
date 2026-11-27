@@ -70,7 +70,7 @@ export class Store {
   async upsertEnv(app: App, env: string, allowedSubjects: string[], actor: string) {
     if (!ENV_RE.test(env)) throw new UserError("Environment name: lowercase letters, digits, _ -");
     for (const s of allowedSubjects) {
-      if (!/^repo:[A-Za-z0-9_.*-]+\/[A-Za-z0-9_.*-]+:[A-Za-z0-9_.:/*@-]+$/.test(s)) {
+      if (!/^repo:[A-Za-z0-9_.*-]+(?:@[0-9]+)?\/[A-Za-z0-9_.*-]+(?:@[0-9]+)?:[A-Za-z0-9_.:/*@-]+$/.test(s)) {
         throw new UserError(`Not a GitHub OIDC subject pattern: ${s}`);
       }
     }

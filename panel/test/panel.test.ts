@@ -169,3 +169,20 @@ describe("env API (what deploy-kit calls)", () => {
     }
   });
 });
+
+
+test("immutable GitHub OIDC subjects preserve owner and repository identity", async () => {
+  const app = await t.store.createApp("immutable-api", "joyboy-ae/immutable", "ameer");
+  const sub = "repo:joyboy-ae@123/immutable@456:environment:production";
+  await t.store.upsertEnv(app, "prod", [sub], "ameer");
+  await t.store.setSecrets(app, "prod", { KEY: "immutable-only" }, "ameer");
+  const claims = { ...t.gh.job("joyboy-ae/immutable"), sub };
+  const body = { app: "immutable-api", env: "prod", format: "json" };
+  const good = await fetchEnv(await t.gh.token(claims), body);
+  expect(good.status).toBe(200);
+  expect(await good.json()).toEqual({ KEY: "immutable-only" });
+  for (const wrong of [sub.replace("@456", "@999"), sub.replace("@123", "@999"), "repo:joyboy-ae/immutable:environment:production", sub.replace("production", "staging")]) {
+    expect((await fetchEnv(await t.gh.token({ ...claims, sub: wrong }), body)).status).toBe(403);
+  }
+  await expect(t.store.upsertEnv(app, "bad", [sub.replace("@123", "@invalid")], "ameer")).rejects.toThrow();
+});

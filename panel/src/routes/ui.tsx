@@ -7,9 +7,31 @@ import { UserError, type App, type Store } from "../store";
 import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
-import { back, Flash, guard as guardWith, Layout, when } from "./layout";
+import { back, Card, Empty, Flash, guard as guardWith, Layout, PageHead, Sheet, Stats, when } from "./layout";
 import { deploymentUi } from "./deployment-ui";
-import { groupProjects, projectPath, ProjectApps } from "./projects";
+import { appStats, groupProjects, projectPath, ProjectApps } from "./projects";
+
+/** The one place to add an app: a sheet opened from "+ Add app". repo pre-fills the repository. */
+function AddAppSheet(props: { servers: { id: string; name: string; arch: string }[]; repo?: string }) {
+  return (
+    <Sheet id="add-app" title="Add app" sub="One deployable part of a repository: an API, a site, a worker." action="/apps" submit="Add app">
+      <div class="fields">
+        <div class="field"><label>Name</label><input name="name" placeholder="wabridge-api" required pattern="[a-z0-9][a-z0-9._\-]*" /></div>
+        <div class="field"><label>GitHub repository</label><input name="repo" class="mono" placeholder="joyboy-ae/wabridge" value={props.repo ?? ""} required /></div>
+        <div class="field">
+          <label>Type</label>
+          <select name="kind"><option value="container">Container</option><option value="static">Static site</option></select>
+        </div>
+        <div class="field">
+          <label>Server <span class="muted">(optional)</span></label>
+          <select name="serverId"><option value="">—</option>{props.servers.map((sv) => <option value={sv.id}>{sv.name} ({sv.arch})</option>)}</select>
+        </div>
+      </div>
+      <div class="field"><label>Workflow file <span class="muted">(optional)</span></label><input name="workflow" class="mono" placeholder="deploy-backend.yml" /></div>
+      <p class="hint">It starts with a <b>prod</b> environment. You can add more later.</p>
+    </Sheet>
+  );
+}
 
 export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: DeployService) {
   const ui = new Hono<Env>();
@@ -33,55 +55,48 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     const anyActive = rows.some((r) => r.last && isActive(r.last.status));
     return c.html(
       <Layout title="Projects" user={c.get("user")} refresh={anyActive && "/"}>
-        <h1>Projects</h1>
-        <p class="sub">Repositories and their apps, workflows, environments, and live versions.{anyActive && " Refreshing while deploys run…"}</p>
+        <PageHead title="Projects" sub={<>Every repository, its apps, and what's live.{anyActive && " Refreshing while deploys run…"}</>}>
+          {projects.length > 0 && <a class="btn primary" href="#add-app">+ Add app</a>}
+        </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
-        {projects.length === 0 && <div class="card"><p class="muted">No projects yet. Add an app and its GitHub repository below.</p></div>}
-        {projects.map(project => <section class="card">
-          <div class="project-heading">
-            <div><h2><a href={projectPath(project.repo)}>{project.name}</a> <span class="pill">{project.apps.length} {project.apps.length === 1 ? 'app' : 'apps'}</span></h2><p class="sub mono">{project.repo}</p></div>
-            <a href={projectPath(project.repo)}>Open project →</a>
-          </div>
-          <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
-        </section>)}
-        <div class="card">
-          <h2>Add app to a project</h2>
-          <form method="post" action="/apps">
-            <div class="row">
-              <div><label>Name</label><input name="name" placeholder="wabridge-api" required pattern="[a-z0-9][a-z0-9._-]*" /></div>
-              <div><label>Project / GitHub repository</label><input name="repo" class="mono" placeholder="joyboy-ae/wabridge" value={c.req.query("repo") ?? ""} required /></div>
-              <div>
-                <label>Type</label>
-                <select name="kind"><option value="container">Container</option><option value="static">Static site</option></select>
-              </div>
-            </div>
-            <div class="row">
-              <div><label>Workflow file (optional)</label><input name="workflow" class="mono" placeholder="deploy-backend.yml" /></div>
-              <div>
-                <label>Server (optional)</label>
-                <select name="serverId"><option value="">—</option>{servers.map((sv) => <option value={sv.id}>{sv.name} ({sv.arch})</option>)}</select>
-              </div>
-              <div class="fit"><button class="primary">Add</button></div>
-            </div>
-          </form>
-        </div>
+        {rows.length > 0 && <Stats items={[
+          { label: "Projects", value: projects.length, tone: "violet" },
+          ...appStats(rows),
+        ]} />}
+        {!deploys.enabled && <div class="notice">Deploy buttons are off until the GitHub App is configured. Deploys still run from GitHub.</div>}
+        {projects.length === 0 && <div class="card"><Empty title="No projects yet" cta={["+ Add your first app", "#add-app"]}>A project appears when you add an app from its GitHub repository.</Empty></div>}
+        {projects.map(project => (
+          <Card
+            flush
+            title={<><a href={projectPath(project.repo)} style="color:inherit">{project.name}</a> <span class="pill">{project.apps.length} {project.apps.length === 1 ? 'app' : 'apps'}</span></>}
+            sub={<span class="mono">{project.repo}</span>}
+            actions={<a class="btn sm" href={projectPath(project.repo)}>Open project</a>}
+          >
+            <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
+          </Card>
+        ))}
+        <AddAppSheet servers={servers} repo={c.req.query("repo")} />
       </Layout>,
     );
   });
 
   ui.get("/projects/:owner/:repo", async (c) => {
     const repo = `${c.req.param('owner')}/${c.req.param('repo')}`;
-    const [rows, apps] = await Promise.all([ds.dashboard(), store.listApps()]);
+    const [rows, apps, servers] = await Promise.all([ds.dashboard(), store.listApps(), ds.listServers()]);
     const project = groupProjects(rows).find(p => p.repo.toLowerCase() === repo.toLowerCase());
     if (!project) return c.notFound();
     const path = projectPath(project.repo);
     const active = project.apps.some(a => a.last && isActive(a.last.status));
     return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path}>
-      <p class="muted"><a href="/">Projects</a> /</p>
-      <h1>{project.name}</h1><p class="sub mono">{project.repo}</p>
-      <div class="project-heading"><p>Each app has its own deployment history and environment values.</p><a href={`/?repo=${encodeURIComponent(project.repo)}`}>Add app</a></div>
-      <section class="card"><h2>Apps &amp; deployment workflows</h2><ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} /></section>
-      <section class="card"><h2>Repository workflows</h2><p>Builds, checks, and other workflows are available in GitHub Actions. App deployment workflows are linked above.</p><a href={`https://github.com/${project.repo}/actions`} target="_blank" rel="noopener noreferrer">View all workflows in GitHub →</a></section>
+      <PageHead title={project.name} sub={<span class="mono">{project.repo}</span>} crumbs={[["Projects", "/"]]}>
+        <a class="btn" href={`https://github.com/${project.repo}/actions`} target="_blank" rel="noopener noreferrer">GitHub Actions ↗</a>
+        <a class="btn primary" href="#add-app">+ Add app</a>
+      </PageHead>
+      <Stats items={appStats(project.apps)} />
+      <Card flush title="Apps" sub="Each app has its own deploys and environment variables.">
+        <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
+      </Card>
+      <AddAppSheet servers={servers} repo={project.repo} />
     </Layout>);
   });
 
@@ -113,49 +128,61 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     const [settings, history, servers] = await Promise.all([ds.getSettings(app.id), ds.listDeploys(app.id), ds.listServers()]);
     const anyActive = history.some((d) => isActive(d.status));
     const base = `/apps/${app.name}`;
+    const editKey = c.req.query("edit");
+    const editing = secrets.some((s) => s.key === editKey) ? editKey : undefined;
     c.header("Cache-Control", "no-store");
 
     return c.html(
       // Never auto-refresh a page showing a revealed value.
       <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)}>
-        <p class="muted"><a href="/">Projects</a> / <a href={projectPath(app.repo)}>{app.repo.split("/")[1]}</a> /</p>
-        <h1>{app.name}</h1>
-        <p class="sub mono">{app.repo}</p>
+        <PageHead
+          title={app.name}
+          sub={<><span class="mono">{app.repo}</span> · {settings.kind === "static" ? "Static site" : "Container"}</>}
+          crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}
+        >
+          <a class="btn" href={`${base}/deployment`}>Deployment settings</a>
+          {settings.workflow && <a class="btn" href={`https://github.com/${app.repo}/actions/workflows/${settings.workflow}`} target="_blank" rel="noopener noreferrer">Workflow ↗</a>}
+        </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
 
-        <p><a href={`${base}/deployment`}>Deployment settings →</a></p>
         <DeployCard app={app} settings={settings} deploys={history} enabled={deploys.enabled} />
 
-        <h2 style="margin-top:24px">Environment variables</h2>
-        <div class="tabs">
-          {envs.map((e) => <a href={`${base}?env=${e.name}`} class={e.name === current?.name ? "on" : ""}>{e.name}</a>)}
+        <div class="section-title">
+          <h2>Environment variables</h2>
+          <div class="actions">
+            <div class="tabs">
+              {envs.map((e) => <a href={`${base}?env=${e.name}`} class={e.name === current?.name ? "on" : ""}>{e.name}</a>)}
+            </div>
+            <a class="btn sm" href="#add-env">+ Environment</a>
+          </div>
         </div>
 
         {current && (
           <>
-            <div class="card">
-              <h2>Variables in {current.name}</h2>
+            <Card flush title={<>Variables in {current.name} <span class="pill">{secrets.length}</span></>} sub="Encrypted at rest. Every reveal is recorded in the audit log."
+              actions={secrets.length > 0 && <><a class="btn sm" href="#import-env">Import .env</a><a class="btn sm primary" href="#set-var">+ Add variable</a></>}>
               {secrets.length === 0 ? (
-                <p class="muted">Nothing here yet. Add values or paste a .env file below.</p>
+                <Empty title={`No variables in ${current.name} yet`} cta={["+ Add variable", "#set-var"]}>Add them one at a time, or <a href="#import-env">paste a .env file</a>.</Empty>
               ) : (
-                <table>
-                  <thead><tr><th>Key</th><th>Value</th><th>Version</th><th>Last change</th><th></th></tr></thead>
+                <div class="table-scroll"><table>
+                  <thead><tr><th>Key</th><th>Value</th><th>Version</th><th>Last change</th><th class="right"></th></tr></thead>
                   <tbody>
                     {secrets.map((s) => (
                       <tr>
                         <td class="mono"><b>{s.key}</b></td>
-                        <td>
+                        <td style="max-width:420px">
                           {revealed?.key === s.key ? (
                             <div class="reveal mono">{revealed.value}</div>
                           ) : (
                             <form method="post" action={`${base}/envs/${current.name}/secrets/${s.key}/reveal`} class="inline">
-                              <span class="muted mono">••••••••</span> <button class="link">Reveal</button>
+                              <span class="masked mono">••••••••</span><button class="link">Reveal</button>
                             </form>
                           )}
                         </td>
-                        <td>v{s.version}</td>
-                        <td class="muted">{s.updatedBy}<br />{when(s.updatedAt)}</td>
-                        <td>
+                        <td class="muted">v{s.version}</td>
+                        <td class="muted nowrap">{s.updatedBy}<div style="font-size:12px">{when(s.updatedAt)}</div></td>
+                        <td class="right nowrap">
+                          <a href={`${base}?env=${current.name}&edit=${s.key}#set-var`} style="margin-right:14px">Edit</a>
                           <form method="post" action={`${base}/envs/${current.name}/secrets/${s.key}/delete`} class="inline">
                             <button class="danger">Delete</button>
                           </form>
@@ -163,54 +190,40 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )}
-            </div>
+            </Card>
 
-            <div class="grid2">
-              <div class="card">
-                <h2>Add or change one value</h2>
-                <form method="post" action={`${base}/envs/${current.name}/secrets`}>
-                  <label>Key</label><input name="key" class="mono" placeholder="DATABASE_URL" required pattern="[A-Za-z_][A-Za-z0-9_]*" />
-                  <label>Value</label><textarea name="value" required></textarea>
-                  <p><button class="primary">Save</button></p>
-                </form>
-              </div>
-              <div class="card">
-                <h2>Paste a .env file</h2>
-                <form method="post" action={`${base}/envs/${current.name}/import`}>
-                  <label>KEY=value lines. Existing keys are overwritten; others are left alone.</label>
-                  <textarea name="dotenv" placeholder={"DATABASE_URL=postgres://...\nAPI_KEY=..."} style="min-height:132px"></textarea>
-                  <p><button class="primary">Import</button></p>
-                </form>
-              </div>
-            </div>
-
-            <div class="card">
-              <h2>Who can read {current.name}</h2>
+            <Card title={`Who can read ${current.name}`} sub="GitHub workflows allowed to fetch these values, by OIDC subject.">
               <form method="post" action={`${base}/envs`}>
                 <input type="hidden" name="env" value={current.name} />
-                <label>GitHub OIDC subjects, one per line. <code>*</code> matches anything.</label>
-                <textarea name="subjects" class="mono">{current.allowedSubjects.join("\n")}</textarea>
-                <p class="muted">
-                  Use the exact subject from GitHub. Immutable subjects include owner and repository IDs (<code>owner@123/repo@456</code>). Legacy deploy job: <code>repo:{app.repo}:environment:production</code> · Build job on main: <code>repo:{app.repo}:ref:refs/heads/main</code>
-                </p>
-                <p><button>Save access</button></p>
+                <div class="field">
+                  <label>Subjects, one per line</label>
+                  <textarea name="subjects" class="mono">{current.allowedSubjects.join("\n")}</textarea>
+                  <p class="hint">
+                    Use the exact subject from GitHub; <code>*</code> matches anything. Deploy job: <code>repo:{app.repo}:environment:production</code> · Build job on main: <code>repo:{app.repo}:ref:refs/heads/main</code>
+                  </p>
+                </div>
+                <button>Save access</button>
               </form>
-            </div>
+            </Card>
+
+            <Sheet id="set-var" title={editing ? <>Change <span class="mono">{editing}</span></> : `Add variable to ${current.name}`} sub="Saving an existing key creates a new version." action={`${base}/envs/${current.name}/secrets`} submit={editing ? "Save new value" : "Add variable"}>
+              <div class="field"><label>Key</label><input name="key" class="mono" placeholder="DATABASE_URL" required pattern="[A-Za-z_][A-Za-z0-9_]*" value={editing ?? ""} readonly={!!editing} /></div>
+              <div class="field"><label>Value</label><textarea name="value" required placeholder={editing ? "New value (the current one is never shown here)" : ""}></textarea></div>
+            </Sheet>
+            <Sheet id="import-env" wide title={`Import into ${current.name}`} sub="Existing keys are overwritten; other keys are left alone." action={`${base}/envs/${current.name}/import`} submit="Import">
+              <div class="field"><label>KEY=value lines</label><textarea name="dotenv" required placeholder={"DATABASE_URL=postgres://...\nAPI_KEY=..."} style="min-height:200px"></textarea></div>
+            </Sheet>
           </>
         )}
 
-        <div class="card">
-          <h2>Add environment</h2>
-          <form method="post" action={`${base}/envs`} class="row">
-            <div><label>Name</label><input name="env" placeholder="staging" required pattern="[a-z0-9][a-z0-9_-]*" /></div>
-            <div><label>Readable by (OIDC subject)</label><input name="subjects" class="mono" value={`repo:${app.repo}:environment:staging`} /></div>
-            <div class="fit"><button>Add</button></div>
-          </form>
-        </div>
-
         <SettingsCard app={app} settings={settings} servers={servers} />
+        <Sheet id="add-env" title="New environment" sub="For example staging, with its own variables and access." action={`${base}/envs`} submit="Create environment">
+          <div class="field"><label>Name</label><input name="env" placeholder="staging" required pattern="[a-z0-9][a-z0-9_\-]*" /></div>
+          <div class="field"><label>Readable by (OIDC subject)</label><input name="subjects" class="mono" value={`repo:${app.repo}:environment:staging`} />
+            <p class="hint">You can change who can read it later.</p></div>
+        </Sheet>
       </Layout>,
     );
   }
@@ -266,16 +279,15 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
   ui.get("/audit", async (c) => {
     const rows = await store.recentAudit();
     return c.html(
-      <Layout title="Audit" user={c.get("user")}>
-        <h1>Audit log</h1>
-        <p class="sub">Every login, read, reveal and change. Values are never recorded.</p>
+      <Layout title="Audit" user={c.get("user")} nav="audit">
+        <PageHead title="Audit log" sub="Every login, read, reveal and change. Values are never recorded." />
         <div class="card">
-          <table>
+          <div class="table-scroll"><table>
             <thead><tr><th>When</th><th>Who</th><th>What</th><th>App / env</th><th>Detail</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr>
-                  <td class="muted">{when(r.at)}</td>
+                  <td class="muted nowrap">{when(r.at)}</td>
                   <td class="mono">{r.actor}</td>
                   <td>{r.action}</td>
                   <td class="mono">{[r.app, r.env].filter(Boolean).join(" / ")}</td>
@@ -283,7 +295,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </Layout>,
     );

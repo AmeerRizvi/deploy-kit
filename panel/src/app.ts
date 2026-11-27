@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
+import { clientRoutes } from "./client-bundle";
 import { authRoutes } from "./auth";
 import type { Config } from "./config";
 import { DeployStore } from "./deploy-store";
@@ -23,7 +24,12 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'none'"],
+        // Only the panel's own bundle (/assets/glass.js): no inline scripts, no eval, nothing from other sites.
+        scriptSrc: ["'self'"],
         styleSrc: ["'unsafe-inline'"],
+        // Liquid Glass paints inline SVG icons into its canvas as data: images. connect-src stays 'none',
+        // so the script cannot send anything anywhere.
+        imgSrc: ["'self'", "data:"],
         formAction: ["'self'", "https://github.com"],
         frameAncestors: ["'none'"],
         baseUri: ["'none'"],
@@ -33,6 +39,8 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
       referrerPolicy: "same-origin",
     }),
   );
+
+  clientRoutes(app);
 
   app.get("/healthz", async (c) => {
     await store.sql`select 1`;

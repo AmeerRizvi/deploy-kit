@@ -17,7 +17,7 @@ const req=(path:string)=>t.app.request(`http://localhost:8080${path}`,{headers:{
 test('dashboard groups monorepo apps into projects without mixing owners',async()=>{
  const html=await(await req('/')).text();
  expect(html).toContain('<h1>Projects</h1>');
- expect(html.match(/Open project →/g)?.length).toBe(2);
+ expect(html.match(/>Open project</g)?.length).toBe(2);
  expect(html).toContain('2 apps');
  expect(html).toContain('/projects/joyboy-ae/wabridge');
  expect(html).toContain('/projects/other/wabridge');

@@ -13,18 +13,37 @@ export function groupProjects(rows: DashboardRow[]) {
   }
   return [...projects.values()].sort((a,b) => a.repo.toLowerCase().localeCompare(b.repo.toLowerCase()));
 }
+const FAILED = ['failure', 'dispatch_failed', 'lost', 'cancelled', 'timed_out', 'startup_failure'];
+const failed = (d: DashboardRow['last']) => !!d && !isActive(d.status) && FAILED.includes(d.status === 'completed' ? d.conclusion ?? '' : d.status);
+/** Overview numbers for a set of apps: how many, how many are live, deploying, or failed last time. */
+export function appStats(rows: DashboardRow[]) {
+  const bad = rows.filter(r => failed(r.last)).length;
+  return [
+    { label: 'Apps', value: rows.length },
+    { label: 'Live', value: rows.filter(r => r.live).length, tone: 'ok' as const },
+    { label: 'Deploying', value: rows.filter(r => r.last && isActive(r.last.status)).length, tone: 'run' as const },
+    { label: 'Last deploy failed', value: bad, tone: bad ? 'bad' as const : undefined },
+  ];
+}
 export function ProjectApps(props: { rows: DashboardRow[]; apps: {id:string;envs:string[];secretCount:number}[]; enabled:boolean }) {
   const envs = new Map(props.apps.map(a => [a.id,a]));
-  return <div class="table-scroll"><table>
-    <thead><tr><th>App</th><th>Workflow</th><th>Server</th><th>Live</th><th>Last deploy</th><th>Environments</th><th></th></tr></thead>
-    <tbody>{props.rows.map(a => <tr>
-      <td><a href={`/apps/${a.name}`}><b>{a.name}</b></a><div class="muted">{a.kind === 'static' ? 'Static site' : 'Container'}</div></td>
-      <td>{a.workflow ? <a class="mono" href={`https://github.com/${a.repo}/actions/workflows/${a.workflow}`} target="_blank" rel="noopener noreferrer">{a.workflow}</a> : <span class="muted">Not configured</span>}</td>
-      <td>{a.serverName ? <>{a.serverName} <span class="pill">{a.arch}</span></> : <span class="muted">—</span>}</td>
-      <td class="mono">{a.live ? <>{deployedVersion(a.live)?.slice(0,7) ?? 'previous release'} <span class="muted">{ago(a.live.updatedAt)}</span></> : <span class="muted">—</span>}</td>
-      <td><StatusPill d={a.last}/></td>
-      <td>{(envs.get(a.id)?.envs ?? []).map(e => <a class="pill" href={`/apps/${a.name}?env=${e}`}>{e}</a>)} <span class="muted">{envs.get(a.id)?.secretCount ?? 0} values</span></td>
-      <td>{props.enabled && a.workflow ? <form method="post" action={`/apps/${a.name}/deploy?from=home`} class="inline"><button class="primary" disabled={!!a.last && isActive(a.last.status)}>Deploy</button></form> : <a href={`/apps/${a.name}`}>Open</a>}</td>
-    </tr>)}</tbody>
+  return <div class="table-scroll"><table style="min-width:680px">
+    <thead><tr><th>App</th><th>Server</th><th>Live</th><th>Last deploy</th><th>Variables</th><th class="right"></th></tr></thead>
+    <tbody>{props.rows.map(a => {
+      const e = envs.get(a.id);
+      return <tr>
+        <td>
+          <a href={`/apps/${a.name}`} class="nowrap"><b>{a.name}</b></a>
+          <div class="muted nowrap">{a.kind === 'static' ? 'Static site' : 'Container'} · {a.workflow ? <a class="mono muted" href={`https://github.com/${a.repo}/actions/workflows/${a.workflow}`} target="_blank" rel="noopener noreferrer">{a.workflow}</a> : 'no workflow'}</div>
+        </td>
+        <td>{a.serverName ? <span class="nowrap">{a.serverName} <span class="pill">{a.arch}</span></span> : <span class="muted">—</span>}</td>
+        <td class="nowrap">{a.live ? <><span class="mono">{deployedVersion(a.live)?.slice(0,7) ?? 'previous'}</span> <span class="muted">{ago(a.live.updatedAt)}</span></> : <span class="muted">—</span>}</td>
+        <td><StatusPill d={a.last}/></td>
+        <td class="nowrap">{(e?.envs ?? []).map(n => <a class="pill" href={`/apps/${a.name}?env=${n}`}>{n}</a>)}<span class="muted">{e?.secretCount ?? 0}</span></td>
+        <td class="right">{props.enabled && a.workflow
+          ? <form method="post" action={`/apps/${a.name}/deploy?from=home`} class="inline"><button class="primary sm" disabled={!!a.last && isActive(a.last.status)}>Deploy</button></form>
+          : <a class="btn sm" href={`/apps/${a.name}`}>Open</a>}</td>
+      </tr>;
+    })}</tbody>
   </table></div>;
 }

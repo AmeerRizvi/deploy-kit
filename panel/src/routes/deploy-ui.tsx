@@ -5,7 +5,7 @@ import type { Config } from "../config";
 import { deployedVersion, type AppSettings, type Deploy, type DeployStore, type Server } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { UserError, type App, type Store } from "../store";
-import { back, Flash, guard, Layout } from "./layout";
+import { Card, Empty, Flash, Layout, PageHead, Sheet, back, guard } from "./layout";
 
 export function ago(d: Date | string): string {
   const s = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 1000));
@@ -32,29 +32,33 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
   const { app, settings, deploys, enabled } = props;
   const base = `/apps/${app.name}`;
   const ready = enabled && settings.workflow;
+  const busy = deploys.some((d) => isActive(d.status));
   return (
-    <div class="card">
-      <h2>Deploys</h2>
-      {!enabled && <p class="muted">Deploy buttons are off: the GitHub App isn't configured (see panel/README.md).</p>}
-      {enabled && !settings.workflow && <p class="muted">Set the workflow file in App settings below to enable deploys.</p>}
-      {ready && (
-        <div class="row" style="margin-bottom:12px">
-          <form method="post" action={`${base}/deploy`} class="row" style="flex:3">
-            <div><label>Branch (empty = {settings.deployRef || "default branch"})</label><input name="ref" class="mono" placeholder={settings.deployRef || "main"} /></div>
-            <div class="fit"><button class="primary">Deploy</button></div>
-          </form>
-          {settings.kind === "static" && (
-            <form method="post" action={`${base}/rollback`} class="fit">
-              <button>Roll back one release</button>
-            </form>
-          )}
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Deploys</h2>
+          <p class="sub">{settings.workflow ? <>Runs <span class="mono">{settings.workflow}</span> on {settings.deployRef || "the default branch"}.</> : "No workflow set yet."}</p>
         </div>
-      )}
+        {ready && (
+          <div class="actions">
+            {settings.kind === "static" && (
+              <form method="post" action={`${base}/rollback`} class="inline"><button>Roll back one release</button></form>
+            )}
+            <form method="post" action={`${base}/deploy`} style="display:flex;gap:8px">
+              <input name="ref" class="mono" placeholder={settings.deployRef || "main"} aria-label="Branch" title="Branch (empty = default)" style="width:140px;min-width:0" />
+              <button class="primary" disabled={busy}>Deploy</button>
+            </form>
+          </div>
+        )}
+      </div>
+      {!enabled && <div class="card-body"><div class="notice" style="margin:0">Deploy buttons are off: the GitHub App isn't configured (see panel/README.md).</div></div>}
+      {enabled && !settings.workflow && <div class="card-body"><div class="notice" style="margin:0">Set the workflow file in App settings below to enable deploys.</div></div>}
       {deploys.length === 0 ? (
-        <p class="muted">No deploys from the panel yet.</p>
+        <div class="empty">No deploys from the panel yet.</div>
       ) : (
-        <table>
-          <thead><tr><th>#</th><th>What</th><th>Commit</th><th>Status</th><th>Who</th><th>When</th><th></th></tr></thead>
+        <div class="table-scroll"><table>
+          <thead><tr><th>#</th><th>What</th><th>Version</th><th>Status</th><th>By</th><th>When</th><th class="right"></th></tr></thead>
           <tbody>
             {deploys.map((d) => (
               <tr>
@@ -66,11 +70,11 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
                   {d.error && <div class="muted" style="font-size:12px;max-width:320px">{d.error}</div>}
                 </td>
                 <td class="muted">{d.requestedBy}</td>
-                <td class="muted">{ago(d.createdAt)}</td>
-                <td>
-                  {d.runUrl && <a href={d.runUrl} target="_blank" rel="noopener noreferrer">Logs</a>}{" "}
+                <td class="muted nowrap">{ago(d.createdAt)}</td>
+                <td class="right nowrap">
+                  {d.runUrl && <a href={d.runUrl} target="_blank" rel="noopener noreferrer">Logs ↗</a>}
                   {ready && settings.kind === "container" && d.status === "completed" && d.conclusion === "success" && deployedVersion(d) && (
-                    <form method="post" action={`${base}/redeploy/${d.id}`} class="inline">
+                    <form method="post" action={`${base}/redeploy/${d.id}`} class="inline" style="margin-left:12px">
                       <button class="link" title="Send this exact image again (rollback to this version)">Redeploy</button>
                     </form>
                   )}
@@ -78,39 +82,39 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
-    </div>
+    </section>
   );
 }
 
 export function SettingsCard(props: { app: App; settings: AppSettings; servers: Server[] }) {
   const { app, settings, servers } = props;
   return (
-    <div class="card">
-      <h2>App settings</h2>
-      <form method="post" action={`/apps/${app.name}/settings`}>
-        <div class="row">
-          <div>
-            <label>Type</label>
-            <select name="kind">
-              <option value="container" selected={settings.kind === "container"}>Container (API, worker)</option>
-              <option value="static" selected={settings.kind === "static"}>Static site</option>
-            </select>
-          </div>
-          <div><label>Workflow file in {app.repo}</label><input name="workflow" class="mono" value={settings.workflow} placeholder="deploy-backend.yml" /></div>
-          <div><label>Deploy branch (empty = default)</label><input name="deployRef" class="mono" value={settings.deployRef} placeholder="main" /></div>
-          <div>
-            <label>Server</label>
-            <select name="serverId">
-              <option value="">—</option>
-              {servers.map((s) => <option value={s.id} selected={settings.serverId === s.id}>{s.name} ({s.arch})</option>)}
-            </select>
-          </div>
+    <section class="card">
+      <div class="card-head"><div><h2>App settings</h2><p class="sub">What the Deploy button runs, and where.</p></div></div>
+      <form method="post" action={`/apps/${app.name}/settings`} class="card-body">
+        <div class="fields">
+        <div class="field">
+          <label>Type</label>
+          <select name="kind">
+            <option value="container" selected={settings.kind === "container"}>Container (API, worker)</option>
+            <option value="static" selected={settings.kind === "static"}>Static site</option>
+          </select>
         </div>
-        <p><button>Save settings</button></p>
+        <div class="field"><label>Workflow file in {app.repo}</label><input name="workflow" class="mono" value={settings.workflow} placeholder="deploy-backend.yml" /></div>
+        <div class="field"><label>Deploy branch <span class="muted">(empty = default)</span></label><input name="deployRef" class="mono" value={settings.deployRef} placeholder="main" /></div>
+        <div class="field">
+          <label>Server</label>
+          <select name="serverId">
+            <option value="">—</option>
+            {servers.map((s) => <option value={s.id} selected={settings.serverId === s.id}>{s.name} ({s.arch})</option>)}
+          </select>
+        </div>
+        </div>
+        <button>Save settings</button>
       </form>
-    </div>
+    </section>
   );
 }
 
@@ -130,41 +134,42 @@ export function deployRoutes(cfg: Config, store: Store, ds: DeployStore, deploys
   r.get("/servers", async (c) => {
     const servers = await ds.listServers();
     return c.html(
-      <Layout title="Servers" user={c.get("user")}>
-        <h1>Servers</h1>
-        <p class="sub">Where apps run. The chip decides which runner builds an app's image.</p>
+      <Layout title="Servers" user={c.get("user")} nav="servers">
+        <PageHead title="Servers" sub="Where apps run. The chip decides which runner builds an app's image.">
+          {servers.length > 0 && <a class="btn primary" href="#add-server">+ Add server</a>}
+        </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
         <div class="card">
-          {servers.length === 0 ? <p class="muted">No servers yet.</p> : (
-            <table>
-              <thead><tr><th>Name</th><th>Host</th><th>Chip</th><th>Apps</th><th>Note</th></tr></thead>
+          {servers.length === 0 ? <Empty title="No servers yet" cta={["+ Add your first server", "#add-server"]}>Add a machine so apps have somewhere to run.</Empty> : (
+            <div class="table-scroll"><table>
+              <thead><tr><th>Name</th><th>Host</th><th>Chip</th><th>Apps</th><th>Note</th><th class="right"></th></tr></thead>
               <tbody>
                 {servers.map((s) => (
                   <tr>
-                    <td><b>{s.name}</b><div><a href={`/servers/${s.name}/access`}>SSH access</a></div></td>
+                    <td><b>{s.name}</b></td>
                     <td class="mono">{s.host}</td>
                     <td><span class="pill">{s.arch}</span></td>
-                    <td>{s.apps.length ? s.apps.map((a) => <a href={`/apps/${a}`} class="pill" style="text-decoration:none">{a}</a>) : <span class="muted">none</span>}</td>
+                    <td>{s.apps.length ? s.apps.map((a) => <a href={`/apps/${a}`} class="pill">{a}</a>) : <span class="muted">none</span>}</td>
                     <td class="muted">{s.note}</td>
+                    <td class="right"><a class="btn sm" href={`/servers/${s.name}/access`}>SSH access</a></td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
-        <div class="card">
-          <h2>Add server</h2>
-          <form method="post" action="/servers" class="row">
-            <div><label>Name</label><input name="name" placeholder="contabo-1" required pattern="[a-z0-9][a-z0-9._-]*" /></div>
-            <div><label>Host / IP</label><input name="host" class="mono" required /></div>
-            <div>
+        <Sheet id="add-server" title="Add server" sub="A machine your apps deploy to over SSH." action="/servers" submit="Add server">
+          <div class="fields">
+            <div class="field"><label>Name</label><input name="name" placeholder="contabo-1" required pattern="[a-z0-9][a-z0-9._\-]*" /></div>
+            <div class="field"><label>Host / IP</label><input name="host" class="mono" placeholder="203.0.113.10" required /></div>
+            <div class="field">
               <label>Chip</label>
               <select name="arch"><option value="amd64">amd64 (Intel/AMD)</option><option value="arm64">arm64 (ARM)</option></select>
             </div>
-            <div><label>Note</label><input name="note" placeholder="Contabo, Germany" /></div>
-            <div class="fit"><button class="primary">Add</button></div>
-          </form>
-        </div>
+            <div class="field"><label>Note <span class="muted">(optional)</span></label><input name="note" placeholder="Contabo, Germany" /></div>
+          </div>
+          <p class="hint">The chip decides which runner builds this server's images. Set up SSH access after adding it.</p>
+        </Sheet>
       </Layout>,
     );
   });

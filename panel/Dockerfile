@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY src ./src
+COPY client ./client
 USER bun
 ENV PORT=8080
 EXPOSE 8080

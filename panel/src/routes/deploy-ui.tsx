@@ -43,7 +43,7 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
         {ready && (
           <div class="actions">
             {settings.kind === "static" && (
-              <form method="post" action={`${base}/rollback`} class="inline"><button>Roll back one release</button></form>
+              <form method="post" action={`${base}/rollback`} class="inline"><button data-confirm="Slide to roll back">Roll back one release</button></form>
             )}
             <form method="post" action={`${base}/deploy`} style="display:flex;gap:8px">
               <input name="ref" class="mono" placeholder={settings.deployRef || "main"} aria-label="Branch" title="Branch (empty = default)" style="width:140px;min-width:0" />

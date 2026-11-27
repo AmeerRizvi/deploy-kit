@@ -7,7 +7,7 @@ import { UserError, type App, type Store } from "../store";
 import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
-import { back, Card, Empty, Flash, guard as guardWith, Layout, PageHead, Sheet, Stats, when } from "./layout";
+import { back, Card, Empty, Flash, Group, guard as guardWith, Layout, PageHead, Sheet, Stats, Tab, when } from "./layout";
 import { deploymentUi } from "./deployment-ui";
 import { appStats, groupProjects, projectPath, ProjectApps } from "./projects";
 
@@ -140,8 +140,10 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
           sub={<><span class="mono">{app.repo}</span> · {settings.kind === "static" ? "Static site" : "Container"}</>}
           crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}
         >
-          <a class="btn" href={`${base}/deployment`}>Deployment settings</a>
-          {settings.workflow && <a class="btn" href={`https://github.com/${app.repo}/actions/workflows/${settings.workflow}`} target="_blank" rel="noopener noreferrer">Workflow ↗</a>}
+          <Group label="App" items={[
+            ["Deployment settings", `${base}/deployment`],
+            ...(settings.workflow ? [["Workflow ↗", `https://github.com/${app.repo}/actions/workflows/${settings.workflow}`, true] as [string, string, boolean]] : []),
+          ]} />
         </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
 
@@ -150,8 +152,8 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
         <div class="section-title">
           <h2>Environment variables</h2>
           <div class="actions">
-            <div class="tabs">
-              {envs.map((e) => <a href={`${base}?env=${e.name}`} class={e.name === current?.name ? "on" : ""}>{e.name}</a>)}
+            <div class="tabs" role="tablist" aria-label="Environments" data-glass-tabs="">
+              {envs.map((e) => <Tab href={`${base}?env=${e.name}`} selected={e.name === current?.name}>{e.name}</Tab>)}
             </div>
             <a class="btn sm" href="#add-env">+ Environment</a>
           </div>
@@ -277,10 +279,18 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
 
   // ---------- Audit ----------
   ui.get("/audit", async (c) => {
-    const rows = await store.recentAudit();
+    // A page at a time (the newest first): a long log rendered at once is slow to scroll and to draw.
+    const PAGE = 50;
+    const before = Number(c.req.query("before")) || undefined;
+    const fetched = await store.recentAudit(PAGE + 1, before);
+    const rows = fetched.slice(0, PAGE);
+    const older = fetched.length > PAGE ? `/audit?before=${rows[rows.length - 1]!.id}` : null;
     return c.html(
       <Layout title="Audit" user={c.get("user")} nav="audit">
-        <PageHead title="Audit log" sub="Every login, read, reveal and change. Values are never recorded." />
+        <PageHead title="Audit log" sub="Every login, read, reveal and change. Values are never recorded.">
+          {before && <a class="btn sm" href="/audit">Newest</a>}
+          {older && <a class="btn sm" href={older}>Older →</a>}
+        </PageHead>
         <div class="card">
           <div class="table-scroll"><table>
             <thead><tr><th>When</th><th>Who</th><th>What</th><th>App / env</th><th>Detail</th></tr></thead>
@@ -296,7 +306,9 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
               ))}
             </tbody>
           </table></div>
+          {rows.length === 0 && <div class="empty">No entries{before ? " older than this" : " yet"}.</div>}
         </div>
+        {older && <div class="actions" style="justify-content:flex-end"><a class="btn sm" href={older}>Older entries →</a></div>}
       </Layout>,
     );
   });

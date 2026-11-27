@@ -65,7 +65,8 @@ describe("deploying", () => {
     await t.deploys.sync();
     expect((await lastDeploy()).status).toBe("in_progress");
     const page = await (await req("/apps/wabridge-api")).text();
-    expect(page).toContain(`http-equiv="refresh"`);
+    expect(page).toContain(`http-equiv="refresh"`); // in <noscript>; the script reads ops-refresh
+    expect(page).toContain(`name="ops-refresh"`);
     expect(page).toContain("in progress…");
     expect(page).toContain(run.html_url); // Logs link
 

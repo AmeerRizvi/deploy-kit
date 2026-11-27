@@ -5,7 +5,7 @@ import { decryptValue, encryptValue, newDataKey, unwrapDataKey } from "./crypto"
 export type App = { id: string; name: string; repo: string };
 export type AppEnv = { name: string; allowedSubjects: string[] };
 export type SecretRow = { key: string; version: number; updatedBy: string; updatedAt: Date };
-export type AuditRow = { at: Date; actor: string; action: string; app: string | null; env: string | null; detail: string | null };
+export type AuditRow = { id: number; at: Date; actor: string; action: string; app: string | null; env: string | null; detail: string | null };
 
 export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const NAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
@@ -164,8 +164,11 @@ export class Store {
     await this.sql`insert into audit (actor, action, app, env, detail) values (${actor}, ${action}, ${app}, ${env}, ${detail})`;
   }
 
-  async recentAudit(limit = 200): Promise<AuditRow[]> {
-    return (await this.sql`select at, actor, action, app, env, detail from audit order by id desc limit ${limit}`) as AuditRow[];
+  /** Newest first, `limit` at a time; `before` (an entry id) starts the page just older than it. */
+  async recentAudit(limit = 50, before?: number): Promise<AuditRow[]> {
+    return (before
+      ? await this.sql`select id, at, actor, action, app, env, detail from audit where id < ${before} order by id desc limit ${limit}`
+      : await this.sql`select id, at, actor, action, app, env, detail from audit order by id desc limit ${limit}`) as AuditRow[];
   }
 }
 

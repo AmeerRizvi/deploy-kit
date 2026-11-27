@@ -26,10 +26,12 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
         defaultSrc: ["'none'"],
         // Only the panel's own bundle (/assets/glass.js): no inline scripts, no eval, nothing from other sites.
         scriptSrc: ["'self'"],
-        styleSrc: ["'unsafe-inline'"],
-        // Liquid Glass paints inline SVG icons into its canvas as data: images. connect-src stays 'none',
-        // so the script cannot send anything anywhere.
+        // 'self' adds only the panel's own /assets/glass.css (inline styles were already allowed).
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        // Liquid Glass paints inline SVG icons into its canvas as data: images.
         imgSrc: ["'self'", "data:"],
+        // In-page navigation fetches the panel's own pages; every other origin stays blocked.
+        connectSrc: ["'self'"],
         formAction: ["'self'", "https://github.com"],
         frameAncestors: ["'none'"],
         baseUri: ["'none'"],

@@ -1,0 +1,219 @@
+name: deploy-kit / static
+
+# Build a static frontend (build-time env from the deploy panel), upload it as a new
+# release folder and switch the `current` symlink atomically. `rollback: true`
+# skips the build and points `current` back at the previous release.
+#
+# The calling job must grant:  contents: read, id-token: write
+# The caller repo's GitHub environment must hold the same vars/secret as container.yml.
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: Unique site name, e.g. wabridge-web
+        required: true
+        type: string
+      environment:
+        type: string
+        default: production
+      rollback:
+        description: Point the site back at its previous release instead of building
+        type: boolean
+        default: false
+      runtime:
+        description: bun, node-npm or node-pnpm
+        type: string
+        default: bun
+      runtime-version:
+        description: Bun or Node version
+        type: string
+        default: latest
+      working-directory:
+        type: string
+        default: .
+      install-command:
+        description: Empty = the runtime's frozen-lockfile install
+        type: string
+        default: ''
+      build-command:
+        type: string
+        default: bun run build
+      output-dir:
+        description: Build output folder, relative to the repo root
+        type: string
+        default: dist
+      site-dir:
+        description: Folder on the server. Empty = /var/www/<app>.
+        type: string
+        default: ''
+      keep-releases:
+        type: number
+        default: 5
+      panel-env:
+        description: >
+          Panel environment with build-time values for this site. Empty = none.
+          Put ONLY public values here (VITE_*, NEXT_PUBLIC_*): they end up in the bundle.
+          The build job has no GitHub environment, so allow `repo:<owner>/<repo>:ref:refs/heads/<branch>`.
+        type: string
+        default: ''
+      panel-app:
+        description: App name in the deploy panel. Empty = same as app.
+        type: string
+        default: ''
+      runner:
+        description: JSON runs-on value for both jobs
+        type: string
+        default: '["self-hosted","macOS","ARM64"]'
+      kit-ref:
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-kit-${{ inputs.app }}-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ !inputs.rollback }}
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Load deploy-kit scripts
+        if: inputs.panel-env != ''
+        uses: actions/checkout@v6
+        with:
+          repository: AmeerRizvi/deploy-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .deploy-kit
+          persist-credentials: false
+
+      - name: Fetch build-time env from the panel
+        if: inputs.panel-env != ''
+        uses: ./.deploy-kit/actions/panel-env
+        with:
+          panel-url: ${{ vars.PANEL_URL }}
+          app: ${{ inputs.panel-app || inputs.app }}
+          env: ${{ inputs.panel-env }}
+          to: job-env
+
+      - if: inputs.runtime == 'bun'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.runtime-version }}
+      - if: startsWith(inputs.runtime, 'node')
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.runtime-version == 'latest' && 'lts/*' || inputs.runtime-version }}
+      - if: inputs.runtime == 'node-pnpm'
+        run: corepack enable
+
+      - name: Install
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          RUNTIME: ${{ inputs.runtime }}
+          CMD: ${{ inputs.install-command }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -n "$CMD" ]]; then eval "$CMD"; exit; fi
+          case "$RUNTIME" in
+            bun) bun install --frozen-lockfile ;;
+            node-npm) npm ci ;;
+            node-pnpm) pnpm install --frozen-lockfile ;;
+            *) echo "::error::unknown runtime $RUNTIME"; exit 1 ;;
+          esac
+
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CMD: ${{ inputs.build-command }}
+        run: eval "$CMD"
+
+      - name: Package
+        env:
+          OUT: ${{ inputs.output-dir }}
+        run: |
+          set -Eeuo pipefail
+          test -f "$OUT/index.html" || { echo "::error::$OUT/index.html not found"; exit 1; }
+          tar -C "$OUT" -czf "$RUNNER_TEMP/site.tgz" .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-${{ inputs.app }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/site.tgz
+          retention-days: 3
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.rollback && needs.build.result == 'skipped')) }}
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    env:
+      APP: ${{ inputs.app }}
+      SITE_DIR_IN: ${{ inputs.site-dir }}
+    steps:
+      - name: Load deploy-kit scripts
+        uses: actions/checkout@v6
+        with:
+          repository: AmeerRizvi/deploy-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .deploy-kit
+          persist-credentials: false
+
+      - name: Resolve site folder
+        run: |
+          set -Eeuo pipefail
+          [[ "$APP" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "::error::bad app name"; exit 1; }
+          dir=${SITE_DIR_IN:-/var/www/$APP}
+          [[ "$dir" =~ ^/[A-Za-z0-9_./-]+$ && "$dir" != *..* && "$dir" != / ]] || { echo "::error::bad site-dir"; exit 1; }
+          echo "SITE_DIR=$dir" >> "$GITHUB_ENV"
+
+      - uses: ./.deploy-kit/actions/ssh-setup
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          user: ${{ vars.DEPLOY_USER }}
+          port: ${{ vars.DEPLOY_PORT || '22' }}
+          private-key: ${{ secrets.DEPLOY_SSH_KEY || secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS || secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+
+      - if: ${{ !inputs.rollback }}
+        uses: actions/download-artifact@v8
+        with:
+          name: site-${{ inputs.app }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/site
+
+      - name: Activate release
+        if: ${{ !inputs.rollback }}
+        env:
+          KEEP: ${{ inputs.keep-releases }}
+        run: |
+          set -Eeuo pipefail
+          id="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::8}"
+          archive="/tmp/deploy-kit-$APP-$id.tgz"
+          scp -F "$DEPLOY_SSH_CONFIG" -q "$RUNNER_TEMP/site/site.tgz" "target:$archive"
+          printf -v remote 'bash -s -- activate %q %q %q %q' "$SITE_DIR" "$id" "$archive" "$KEEP"
+          ssh -F "$DEPLOY_SSH_CONFIG" target "$remote" < .deploy-kit/scripts/remote-static.sh
+          echo "### $APP → ${{ inputs.environment }}: release \`$id\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Roll back
+        if: ${{ inputs.rollback }}
+        run: |
+          set -Eeuo pipefail
+          printf -v remote 'bash -s -- rollback %q' "$SITE_DIR"
+          ssh -F "$DEPLOY_SSH_CONFIG" target "$remote" < .deploy-kit/scripts/remote-static.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove key from runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/deploy-kit-ssh" "$RUNNER_TEMP/site"

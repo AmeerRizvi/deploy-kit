@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# deploy — trigger and watch deploy-kit deploys across all your repos from one place.
+#
+#   deploy list                         apps in the registry
+#   deploy status                       last run of every app
+#   deploy <app>                        build this repo's default branch and deploy it
+#   deploy <app> --tag <sha>            redeploy an existing image (rollback / promote)
+#   deploy <app> --rollback             static sites: switch back to the previous release
+#   deploy <app> --ref <branch>         deploy another branch
+#   deploy <app> ... --no-watch         don't follow the run
+#
+# Registry: $DEPLOY_APPS (default ~/.config/deploy-kit/apps.tsv), tab-separated:
+#   <app>  <owner/repo>  <workflow file>
+set -Eeuo pipefail
+
+REG=${DEPLOY_APPS:-$HOME/.config/deploy-kit/apps.tsv}
+die() { echo "deploy: $*" >&2; exit 1; }
+command -v gh >/dev/null || die "needs the GitHub CLI (gh)"
+[[ -f "$REG" ]] || die "no registry at $REG (copy apps.example.tsv there)"
+
+lookup() { awk -F'\t' -v a="$1" '$1==a {print $2"\t"$3; found=1} END {exit !found}' "$REG"; }
+apps() { grep -vE '^\s*(#|$)' "$REG"; }
+
+case "${1:-}" in
+  ""|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  list) apps | column -t -s $'\t'; exit 0 ;;
+  status)
+    apps | while IFS=$'\t' read -r app repo wf; do
+      gh run list -R "$repo" -w "$wf" -L 1 \
+        --json status,conclusion,headSha,createdAt,url \
+        --jq ".[0] // {} | [\"$app\", (.conclusion // .status // \"never\"), ((.headSha // \"\")[0:8]), (.createdAt // \"\"), (.url // \"\")] | @tsv" \
+        2>/dev/null || printf '%s\t%s\n' "$app" "unreachable"
+    done | column -t -s $'\t'
+    exit 0 ;;
+esac
+
+app=$1; shift
+row=$(lookup "$app") || die "unknown app '$app' (see: deploy list)"
+repo=${row%%$'\t'*} wf=${row#*$'\t'}
+
+ref="" watch=1 fields=()
+while (($#)); do
+  case "$1" in
+    --tag) [[ -n "${2:-}" ]] || die "--tag needs a value"; fields+=(-f "tag=$2"); shift 2 ;;
+    --rollback) fields+=(-f "rollback=true"); shift ;;
+    --ref) [[ -n "${2:-}" ]] || die "--ref needs a value"; ref=$2; shift 2 ;;
+    --no-watch) watch=0; shift ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+[[ -n "$ref" ]] || ref=$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)
+
+echo "→ $app: $repo / $wf @ $ref ${fields[*]:-}"
+before=$(date -u +%FT%TZ)
+gh workflow run "$wf" -R "$repo" --ref "$ref" "${fields[@]}"
+((watch)) || exit 0
+
+# gh workflow run doesn't return the run id; find the run we just created.
+for _ in {1..15}; do
+  id=$(gh run list -R "$repo" -w "$wf" -e workflow_dispatch -L 5 \
+        --json databaseId,createdAt --jq "map(select(.createdAt >= \"$before\")) | .[0].databaseId // empty")
+  [[ -n "$id" ]] && break
+  sleep 2
+done
+[[ -n "${id:-}" ]] || die "started, but couldn't find the run; check: gh run list -R $repo -w $wf"
+gh run watch "$id" -R "$repo" --exit-status --interval 5

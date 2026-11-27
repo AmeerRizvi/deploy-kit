@@ -1,0 +1,20 @@
+{
+  "name": "deploy-panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/server.tsx",
+    "start": "bun src/server.tsx",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "keygen": "bun src/keygen.ts"
+  },
+  "dependencies": {
+    "hono": "^4.13.23",
+    "jose": "^6.2.18"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

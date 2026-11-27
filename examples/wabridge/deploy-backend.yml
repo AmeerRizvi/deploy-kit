@@ -1,0 +1,40 @@
+# wabridge/.github/workflows/deploy-backend.yml — after moving to deploy-kit.
+# Was 258 lines; the `verify` job is unchanged from today and is elided here.
+name: Deploy Backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing image tag (commit SHA) to redeploy. Empty = test, build and deploy this commit.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    # Unchanged: copy the current `verify` job here. Skipped when redeploying a tag.
+    if: inputs.tag == ''
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - run: echo "existing typecheck + bun test steps go here"
+
+  deploy:
+    needs: verify
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: AmeerRizvi/deploy-kit/.github/workflows/container.yml@v1
+    with:
+      app: wabridge-api
+      platform: linux/amd64          # wabridge's server is amd64 → builds natively on ubuntu-latest
+      tag: ${{ inputs.tag }}
+      dockerfile: docker/api.Dockerfile
+      compose-file: deploy/api.compose.yml
+      service: api
+      migrate-command: bun /repo/packages/database/src/migrate.ts
+      remote-dir: /opt/wabridge/api

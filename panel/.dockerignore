@@ -1,0 +1,8 @@
+node_modules
+.env*
+panel.env
+master.key
+*.local
+*.pem
+test
+.git

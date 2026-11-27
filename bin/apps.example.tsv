@@ -1,0 +1,3 @@
+# app	owner/repo	workflow file   (tab-separated; copy to ~/.config/deploy-kit/apps.tsv)
+wabridge-api	joyboy-ae/wabridge	deploy-backend.yml
+wabridge-web	joyboy-ae/wabridge	deploy-frontend.yml

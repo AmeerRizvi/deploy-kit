@@ -1,0 +1,29 @@
+# wabridge/.github/workflows/deploy-frontend.yml — after moving to deploy-kit (was 76 lines + a 150-line action).
+name: Deploy Frontend
+
+on:
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Switch back to the previous release instead of building
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: AmeerRizvi/deploy-kit/.github/workflows/static.yml@v1
+    with:
+      app: wabridge-web
+      rollback: ${{ inputs.rollback }}
+      runtime: bun
+      runtime-version: 1.4.2
+      build-command: bun run --filter @wabridge/web typecheck && bun run --filter @wabridge/web build
+      output-dir: apps/web/dist
+      site-dir: /var/www/wabridge/web   # Caddy already serves /var/www/wabridge/web/current
+      panel-env: prod                   # public VITE_* values only

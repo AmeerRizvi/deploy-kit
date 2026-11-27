@@ -1,0 +1,8 @@
+# Enable deploy buttons: docker compose -f compose.yml -f compose.github.yml up -d --build
+services:
+  panel:
+    secrets: [github_app_key]
+
+secrets:
+  github_app_key:
+    file: ./github-app.pem

@@ -1,0 +1,69 @@
+name: deploy-kit / panel-env
+description: >
+  Fetch an app's env from the deploy panel. Authenticates with this job's GitHub
+  OIDC token (the job needs `id-token: write`), so no secret is stored in GitHub.
+  The runner must be able to reach PANEL_URL (e.g. your self-hosted runner on the tailnet).
+
+inputs:
+  panel-url:
+    description: Panel base URL (vars.PANEL_URL)
+    required: true
+  app:
+    description: App name in the panel
+    required: true
+  env:
+    description: Environment name in the panel
+    required: true
+  to:
+    description: "'file' writes a raw env file to `path`; 'job-env' exports every value to later steps of this job"
+    required: false
+    default: file
+  path:
+    description: Where to write the env file when to=file
+    required: false
+    default: .deploy-kit-runtime/app.env
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PANEL_URL: ${{ inputs.panel-url }}
+        APP: ${{ inputs.app }}
+        ENV_NAME: ${{ inputs.env }}
+        TO: ${{ inputs.to }}
+        OUT: ${{ inputs.path }}
+      run: |
+        set -Eeuo pipefail
+        PANEL_URL=${PANEL_URL%/}
+        [[ -n "$PANEL_URL" ]] || { echo "::error::Set the PANEL_URL repo or org variable"; exit 1; }
+        [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]] || { echo "::error::The calling job needs 'permissions: id-token: write'"; exit 1; }
+        command -v jq >/dev/null || { echo "::error::jq is required on the runner"; exit 1; }
+
+        aud=$(jq -rn --arg v "$PANEL_URL" '$v|@uri')
+        token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -r .value)
+        echo "::add-mask::$token"
+
+        fmt=raw; [[ "$TO" == job-env ]] && fmt=json
+        body=$(jq -nc --arg a "$APP" --arg e "$ENV_NAME" --arg f "$fmt" '{app:$a,env:$e,format:$f}')
+        resp=$(mktemp); trap 'rm -f "$resp"' EXIT
+        code=$(curl -sS --retry 3 --retry-all-errors -o "$resp" -w '%{http_code}' \
+          -X POST "$PANEL_URL/api/v1/env" \
+          -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body")
+        if [[ "$code" != 200 ]]; then
+          echo "::error::Panel refused $APP/$ENV_NAME (HTTP $code): $(jq -r '.error // empty' "$resp" 2>/dev/null)"
+          echo "Check the app exists and that its '$ENV_NAME' access list allows this job's subject."
+          exit 1
+        fi
+
+        if [[ "$TO" == file ]]; then
+          mkdir -p "$(dirname "$OUT")"
+          ( umask 077; cp "$resp" "$OUT" )
+          echo "Fetched $(grep -c '=' "$OUT" || true) values for $APP/$ENV_NAME"
+        else
+          # Multi-line safe export to later steps, with a random delimiter.
+          delim="EOF_$(openssl rand -hex 12)"
+          jq -r --arg d "$delim" 'to_entries[] | "\(.key)<<\($d)\n\(.value)\n\($d)"' "$resp" >> "$GITHUB_ENV"
+          echo "Exported $(jq 'length' "$resp") values for $APP/$ENV_NAME"
+        fi

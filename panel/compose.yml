@@ -1,0 +1,38 @@
+# Keep the app on loopback; put Caddy or tailscale serve in front (see README).
+name: deploy-panel
+
+services:
+  panel:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: panel.env        # copy from panel.env.example
+        format: raw
+    environment:
+      MASTER_KEY_FILE: /run/secrets/master_key
+      DATABASE_URL: postgres://panel:${POSTGRES_PASSWORD:?set in .env}@db:5432/panel
+    secrets: [master_key]
+    ports:
+      - 127.0.0.1:8080:8080    # Caddy / tailscale serve in front
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: panel
+      POSTGRES_DB: panel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U panel"]
+      interval: 5s
+      retries: 10
+
+secrets:
+  master_key:
+    file: ./master.key           # bun run keygen > master.key && chmod 600 master.key — back it up offline
+
+volumes:
+  pgdata:

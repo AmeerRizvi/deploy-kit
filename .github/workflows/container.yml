@@ -1,0 +1,268 @@
+name: deploy-kit / container
+
+# Build once (or reuse an existing tag), then roll the image out with Docker Compose
+# over SSH: runtime env from the deploy panel, migrations first, health-gated, auto-rollback.
+#
+# The calling job must grant:  contents: read, packages: write, id-token: write
+# The caller repo's GitHub environment (inputs.environment) must hold:
+#   vars:    DEPLOY_HOST, DEPLOY_USER, DEPLOY_PORT (optional), DEPLOY_KNOWN_HOSTS, PANEL_URL
+#   secrets: DEPLOY_SSH_KEY   (environment secret, so it works across owners)
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: Unique app name, e.g. wabridge-api. Used for the image name, the server folder and concurrency.
+        required: true
+        type: string
+      environment:
+        description: GitHub environment (approvals, deploy vars, SSH key)
+        type: string
+        default: production
+      platform:
+        description: Server CPU, linux/amd64 or linux/arm64. Picks a native build runner.
+        type: string
+        default: linux/amd64
+      tag:
+        description: Existing image tag to deploy (rollback/promote). Empty = build this commit.
+        type: string
+        default: ''
+      context:
+        type: string
+        default: .
+      dockerfile:
+        type: string
+        default: Dockerfile
+      build-args:
+        description: Multiline KEY=value build args (non-secret)
+        type: string
+        default: ''
+      compose-file:
+        description: Compose file in the caller repo. Must use image ${IMAGE} and env_file app.env.
+        type: string
+        default: deploy/compose.yml
+      service:
+        description: Compose service used to run migrations
+        type: string
+        default: app
+      migrate-command:
+        description: Shell command run in a one-off container of the new image before rollout. Empty = none.
+        type: string
+        default: ''
+      remote-dir:
+        description: App folder on the server. Empty = /opt/<app>.
+        type: string
+        default: ''
+      health-timeout:
+        type: number
+        default: 180
+      panel-app:
+        description: App name in the deploy panel. Empty = same as app.
+        type: string
+        default: ''
+      panel-env:
+        description: Environment in the deploy panel
+        type: string
+        default: prod
+      runner-arm64:
+        description: JSON runs-on value for arm64 builds
+        type: string
+        default: '["self-hosted","macOS","ARM64"]'
+      runner-amd64:
+        description: JSON runs-on value for amd64 builds
+        type: string
+        default: '"ubuntu-latest"'
+      runner-deploy:
+        description: JSON runs-on value for the deploy job
+        type: string
+        default: '["self-hosted","macOS","ARM64"]'
+      kit-ref:
+        description: deploy-kit ref to load scripts from. Keep equal to the @ref you call this workflow with.
+        type: string
+        default: v1
+    outputs:
+      image:
+        description: Image that was deployed
+        value: ${{ jobs.resolve.outputs.image }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-kit-${{ inputs.app }}-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.r.outputs.image }}
+      repo: ${{ steps.r.outputs.repo }}
+      build: ${{ steps.r.outputs.build }}
+      build-runner: ${{ steps.r.outputs.build-runner }}
+      remote-dir: ${{ steps.r.outputs.remote-dir }}
+    steps:
+      - id: r
+        env:
+          APP: ${{ inputs.app }}
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ inputs.platform }}
+          REMOTE_DIR: ${{ inputs.remote-dir }}
+          RUNNER_ARM: ${{ inputs.runner-arm64 }}
+          RUNNER_AMD: ${{ inputs.runner-amd64 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$APP" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "::error::app must be lowercase [a-z0-9._-]"; exit 1; }
+          case "$PLATFORM" in
+            linux/arm64) runner=$RUNNER_ARM ;;
+            linux/amd64) runner=$RUNNER_AMD ;;
+            *) echo "::error::platform must be linux/amd64 or linux/arm64"; exit 1 ;;
+          esac
+          dir=${REMOTE_DIR:-/opt/$APP}
+          [[ "$dir" =~ ^/[A-Za-z0-9_./-]+$ && "$dir" != *..* && "$dir" != / ]] || { echo "::error::bad remote-dir"; exit 1; }
+          owner=$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY_OWNER")
+          repo="ghcr.io/$owner/$APP"
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "::error::bad tag"; exit 1; }
+            image="$repo:$TAG" build=false
+          else
+            image="$repo:$GITHUB_SHA" build=true
+          fi
+          {
+            echo "image=$image"; echo "repo=$repo"; echo "build=$build"
+            echo "build-runner=$runner"; echo "remote-dir=$dir"
+          } >> "$GITHUB_OUTPUT"
+          echo "### ${APP} → ${{ inputs.environment }}: \`$image\` (build: $build)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ${{ fromJSON(needs.resolve.outputs.build-runner) }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.platform }}
+          push: true
+          tags: ${{ needs.resolve.outputs.image }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            ${{ inputs.build-args }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ inputs.app }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.app }}
+
+  deploy:
+    needs: [resolve, build]
+    # Run when the build succeeded or was skipped because a tag was given.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ${{ fromJSON(inputs.runner-deploy) }}
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.resolve.outputs.image }}
+      REMOTE_DIR: ${{ needs.resolve.outputs.remote-dir }}
+      ENV_FILE: .deploy-kit-runtime/app.env
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Load deploy-kit scripts
+        uses: actions/checkout@v6
+        with:
+          repository: AmeerRizvi/deploy-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .deploy-kit
+          persist-credentials: false
+
+      - name: Check compose file
+        env:
+          COMPOSE_FILE_IN: ${{ inputs.compose-file }}
+        run: |
+          set -Eeuo pipefail
+          test -f "$COMPOSE_FILE_IN" || { echo "::error::compose file $COMPOSE_FILE_IN not found"; exit 1; }
+          # shellcheck disable=SC2016  # a literal ${IMAGE} is what we look for
+          grep -q '\${IMAGE' "$COMPOSE_FILE_IN" || { echo "::error::$COMPOSE_FILE_IN must use image: \${IMAGE}"; exit 1; }
+
+      - uses: ./.deploy-kit/actions/ssh-setup
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          user: ${{ vars.DEPLOY_USER }}
+          port: ${{ vars.DEPLOY_PORT || '22' }}
+          private-key: ${{ secrets.DEPLOY_SSH_KEY || secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS || secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+
+      - name: Fetch runtime env from the panel
+        uses: ./.deploy-kit/actions/panel-env
+        with:
+          panel-url: ${{ vars.PANEL_URL }}
+          app: ${{ inputs.panel-app || inputs.app }}
+          env: ${{ inputs.panel-env }}
+          path: ${{ env.ENV_FILE }}
+
+      - name: Upload compose file and env
+        env:
+          COMPOSE_FILE_IN: ${{ inputs.compose-file }}
+        run: |
+          set -Eeuo pipefail
+          test -s "$ENV_FILE" || { echo "::error::The panel has no values for this app/env"; exit 1; }
+          ssh -F "$DEPLOY_SSH_CONFIG" target "install -d -m 750 '$REMOTE_DIR'"
+          scp -F "$DEPLOY_SSH_CONFIG" -q "$COMPOSE_FILE_IN" "target:$REMOTE_DIR/compose.yml.next"
+          ssh -F "$DEPLOY_SSH_CONFIG" target "umask 077; cat > '$REMOTE_DIR/app.env.next'" < "$ENV_FILE"
+
+      - name: Put image on server
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -Eeuo pipefail
+          # Log in with a throwaway docker config so the short-lived token never
+          # lands in the server's normal docker login.
+          cfg="$REMOTE_DIR/.registry-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cleanup() { ssh -F "$DEPLOY_SSH_CONFIG" target "rm -rf -- '$cfg'" || true; }
+          trap cleanup EXIT
+          printf '%s' "$GHCR_TOKEN" | ssh -F "$DEPLOY_SSH_CONFIG" target \
+            "umask 077; mkdir -p '$cfg' && docker --config '$cfg' login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null"
+          if ssh -F "$DEPLOY_SSH_CONFIG" target "timeout 300 docker --config '$cfg' pull -q '$IMAGE'"; then
+            exit 0
+          fi
+          # Some hosts drop large downloads from GitHub's CDN; send it through the runner instead.
+          echo "::warning::Server could not pull $IMAGE; transferring through the runner."
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
+          docker pull -q --platform "$PLATFORM" "$IMAGE"
+          docker save "$IMAGE" | gzip -1 | ssh -F "$DEPLOY_SSH_CONFIG" target "gzip -dc | docker load -q"
+
+      - name: Migrate and roll out
+        env:
+          SERVICE: ${{ inputs.service }}
+          MIGRATE: ${{ inputs.migrate-command }}
+          HEALTH_TIMEOUT: ${{ inputs.health-timeout }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$SERVICE" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "::error::bad service name"; exit 1; }
+          printf -v remote 'bash -s -- %q %q %q %q %q %q' \
+            "$REMOTE_DIR" "$IMAGE" "$SERVICE" "$HEALTH_TIMEOUT" "${MIGRATE:--}" "$GITHUB_SHA"
+          ssh -F "$DEPLOY_SSH_CONFIG" target "$remote" < .deploy-kit/scripts/remote-container.sh
+          echo "Deployed \`$IMAGE\` to \`$REMOTE_DIR\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove key and env from runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/deploy-kit-ssh" .deploy-kit-runtime

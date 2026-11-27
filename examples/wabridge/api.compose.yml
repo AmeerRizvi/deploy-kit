@@ -1,0 +1,24 @@
+# wabridge/deploy/api.compose.yml — uploaded to /opt/wabridge/api/compose.yml on each deploy.
+# Same runtime as today's `docker run`: one container, loopback port 8787 behind Caddy,
+# health from the image's HEALTHCHECK.
+name: wabridge-api
+
+services:
+  api:
+    image: ${IMAGE:?IMAGE is set by deploy-kit}
+    container_name: wabridge-api
+    restart: unless-stopped
+    env_file:
+      - path: app.env
+        format: raw          # take values literally: secrets containing $ stay intact
+    environment:
+      NODE_ENV: production
+      PORT: '8787'
+      AUTO_MIGRATE: 'false'  # deploy-kit runs migrations before rollout
+    ports:
+      - 127.0.0.1:8787:8787
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

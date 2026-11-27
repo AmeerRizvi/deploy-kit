@@ -1,0 +1,78 @@
+name: deploy-kit / ssh-setup
+description: >
+  Write a deploy key, pinned known_hosts and an ssh config with one host alias,
+  "target", into the job's temp folder. Later steps run `ssh -F "$DEPLOY_SSH_CONFIG" target`.
+  Nothing is written to ~/.ssh, so a shared self-hosted runner keeps no keys.
+
+inputs:
+  host:
+    description: Server hostname or IP
+    required: true
+  user:
+    description: SSH user on the server
+    required: true
+  port:
+    description: SSH port
+    required: false
+    default: '22'
+  private-key:
+    description: Private deploy key
+    required: true
+  known-hosts:
+    description: Pinned known_hosts line(s) for the server
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate SSH target
+      shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USER_NAME: ${{ inputs.user }}
+        PORT: ${{ inputs.port }}
+        KEY: ${{ inputs.private-key }}
+        KNOWN: ${{ inputs.known-hosts }}
+      run: |
+        set -Eeuo pipefail
+        missing=0
+        for name in HOST USER_NAME KEY KNOWN; do
+          if [[ -z "${!name:-}" ]]; then echo "::error::deploy-kit: $name is empty. Set DEPLOY_HOST, DEPLOY_USER, DEPLOY_KNOWN_HOSTS (vars) and DEPLOY_SSH_KEY (environment secret)."; missing=1; fi
+        done
+        (( missing == 0 ))
+        [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || { echo "::error::Bad host"; exit 1; }
+        [[ "$USER_NAME" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "::error::Bad user"; exit 1; }
+        [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::Bad port"; exit 1; }
+
+    - name: Write SSH config
+      shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USER_NAME: ${{ inputs.user }}
+        PORT: ${{ inputs.port }}
+        KEY: ${{ inputs.private-key }}
+        KNOWN: ${{ inputs.known-hosts }}
+      run: |
+        set -Eeuo pipefail
+        dir="$RUNNER_TEMP/deploy-kit-ssh"
+        rm -rf "$dir"
+        install -m 700 -d "$dir"
+        ( umask 077
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN" > "$dir/known_hosts"
+          cat > "$dir/config" <<EOF
+        Host target
+          HostName $HOST
+          User $USER_NAME
+          Port $PORT
+          IdentityFile $dir/key
+          IdentitiesOnly yes
+          UserKnownHostsFile $dir/known_hosts
+          StrictHostKeyChecking yes
+          BatchMode yes
+          ServerAliveInterval 15
+          ServerAliveCountMax 8
+        EOF
+        )
+        echo "DEPLOY_SSH_CONFIG=$dir/config" >> "$GITHUB_ENV"
+        ssh -F "$dir/config" target true

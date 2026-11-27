@@ -1,0 +1,6 @@
+node_modules
+master.key
+panel.env
+.env
+*.local
+*.pem

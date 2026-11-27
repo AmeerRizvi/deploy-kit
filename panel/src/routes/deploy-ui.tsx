@@ -19,7 +19,7 @@ const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "—"
 
 export function StatusPill(props: { d: Deploy | null }) {
   const d = props.d;
-  if (!d) return <span class="st none">never deployed</span>;
+  if (!d) return <span class="st none">no recorded deploys</span>;
   if (isActive(d.status)) return <span class="st active">{d.status === "dispatching" ? "starting" : d.status.replace("_", " ")}…</span>;
   if (d.status === "completed") return <span class={`st ${d.conclusion ?? "none"}`}>{d.conclusion ?? "done"}</span>;
   return <span class={`st ${d.status}`}>{d.status.replace("_", " ")}</span>;

@@ -1,6 +1,7 @@
 # Deploy panel
 
-One place for every app: env values (encrypted), deploy and redeploy buttons, live status, audit log.
+Projects group apps by GitHub repository. Each app has its own environment values (encrypted), deployment workflow, server, deploy history, and live version.
+The project page links each app workflow and the repository's full GitHub Actions list.
 CI reads env with its GitHub OIDC token; the panel starts deploys through a GitHub App.
 
 ## Run it (on its own small VPS)

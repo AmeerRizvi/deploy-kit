@@ -9,6 +9,7 @@ header{display:flex;align-items:center;gap:20px;padding:12px 24px;border-bottom:
 header b{font-size:15px}header nav{display:flex;gap:14px;flex:1}header a{color:var(--muted);text-decoration:none}header a:hover{color:var(--fg)}
 main{max-width:1040px;margin:0 auto;padding:24px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 12px}
 .sub{color:var(--muted);margin:0 0 20px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.project-heading{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}.project-heading .sub{margin-bottom:12px}.table-scroll{overflow-x:auto}.table-scroll table{min-width:820px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:500;font-size:12px}tr:last-child td{border-bottom:0}
 code,.mono,textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
@@ -40,7 +41,7 @@ export function Layout(props: { title: string; user: string; children: Child; re
         <header>
           <b>Deploy panel</b>
           <nav>
-            <a href="/">Apps</a>
+            <a href="/">Projects</a>
             <a href="/servers">Servers</a>
             <a href="/audit">Audit</a>
           </nav>

@@ -39,7 +39,7 @@ describe("servers and app setup", () => {
     const home = await (await req("/")).text();
     expect(home).toContain("contabo-1");
     expect(home).toContain("amd64");
-    expect(home).toContain("never deployed");
+    expect(home).toContain("no recorded deploys");
     expect(home).toContain(`action="/apps/wabridge-api/deploy?from=home"`);
     expect(await (await req("/servers")).text()).toContain("wabridge-api");
   });

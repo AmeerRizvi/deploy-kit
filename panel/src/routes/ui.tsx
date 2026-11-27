@@ -4,10 +4,11 @@ import { requireUser, type Env } from "../auth";
 import type { Config } from "../config";
 import { FormatError, parseDotenv } from "../envfile";
 import { UserError, type App, type Store } from "../store";
-import { deployedVersion, type DeployStore } from "../deploy-store";
+import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
-import { ago, DeployCard, deployRoutes, SettingsCard, StatusPill } from "./deploy-ui";
+import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
 import { back, Flash, guard as guardWith, Layout, when } from "./layout";
+import { groupProjects, projectPath, ProjectApps } from "./projects";
 
 export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: DeployService) {
   const ui = new Hono<Env>();
@@ -26,46 +27,27 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
   // ---------- Apps ----------
   ui.get("/", async (c) => {
     const [rows, apps, servers] = await Promise.all([ds.dashboard(), store.listApps(), ds.listServers()]);
-    const envs = new Map(apps.map((a) => [a.id, a]));
+    const projects = groupProjects(rows);
     const anyActive = rows.some((r) => r.last && isActive(r.last.status));
     return c.html(
-      <Layout title="Apps" user={c.get("user")} refresh={anyActive && "/"}>
-        <h1>Apps</h1>
-        <p class="sub">Every app, where it runs, what's live.{anyActive && " Refreshing while deploys run…"}</p>
+      <Layout title="Projects" user={c.get("user")} refresh={anyActive && "/"}>
+        <h1>Projects</h1>
+        <p class="sub">Repositories and their apps, workflows, environments, and live versions.{anyActive && " Refreshing while deploys run…"}</p>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
+        {projects.length === 0 && <div class="card"><p class="muted">No projects yet. Add an app and its GitHub repository below.</p></div>}
+        {projects.map(project => <section class="card">
+          <div class="project-heading">
+            <div><h2><a href={projectPath(project.repo)}>{project.name}</a> <span class="pill">{project.apps.length} {project.apps.length === 1 ? 'app' : 'apps'}</span></h2><p class="sub mono">{project.repo}</p></div>
+            <a href={projectPath(project.repo)}>Open project →</a>
+          </div>
+          <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
+        </section>)}
         <div class="card">
-          {rows.length === 0 ? (
-            <p class="muted">No apps yet. Add the first one below.</p>
-          ) : (
-            <table>
-              <thead><tr><th>App</th><th>Server</th><th>Live</th><th>Last deploy</th><th>Env</th><th></th></tr></thead>
-              <tbody>
-                {rows.map((a) => (
-                  <tr>
-                    <td><a href={`/apps/${a.name}`}><b>{a.name}</b></a><div class="muted mono" style="font-size:12px">{a.repo}</div></td>
-                    <td>{a.serverName ? <>{a.serverName} <span class="pill">{a.arch}</span></> : <span class="muted">—</span>}</td>
-                    <td class="mono">{a.live ? <>{deployedVersion(a.live)?.slice(0, 7) ?? "previous release"} <span class="muted">{ago(a.live.updatedAt)}</span></> : <span class="muted">—</span>}</td>
-                    <td><StatusPill d={a.last} /></td>
-                    <td>{(envs.get(a.id)?.envs ?? []).map((e) => <span class="pill">{e}</span>)} <span class="muted">{envs.get(a.id)?.secretCount ?? 0} values</span></td>
-                    <td>
-                      {deploys.enabled && a.workflow ? (
-                        <form method="post" action={`/apps/${a.name}/deploy?from=home`} class="inline">
-                          <button class="primary" disabled={!!a.last && isActive(a.last.status)}>Deploy</button>
-                        </form>
-                      ) : <span class="muted" title={deploys.enabled ? "Set the workflow in app settings" : "GitHub App not configured"}>—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-        <div class="card">
-          <h2>Add app</h2>
+          <h2>Add app to a project</h2>
           <form method="post" action="/apps">
             <div class="row">
               <div><label>Name</label><input name="name" placeholder="wabridge-api" required pattern="[a-z0-9][a-z0-9._-]*" /></div>
-              <div><label>GitHub repo</label><input name="repo" class="mono" placeholder="joyboy-ae/wabridge" required /></div>
+              <div><label>Project / GitHub repository</label><input name="repo" class="mono" placeholder="joyboy-ae/wabridge" value={c.req.query("repo") ?? ""} required /></div>
               <div>
                 <label>Type</label>
                 <select name="kind"><option value="container">Container</option><option value="static">Static site</option></select>
@@ -83,6 +65,22 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
         </div>
       </Layout>,
     );
+  });
+
+  ui.get("/projects/:owner/:repo", async (c) => {
+    const repo = `${c.req.param('owner')}/${c.req.param('repo')}`;
+    const [rows, apps] = await Promise.all([ds.dashboard(), store.listApps()]);
+    const project = groupProjects(rows).find(p => p.repo.toLowerCase() === repo.toLowerCase());
+    if (!project) return c.notFound();
+    const path = projectPath(project.repo);
+    const active = project.apps.some(a => a.last && isActive(a.last.status));
+    return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path}>
+      <p class="muted"><a href="/">Projects</a> /</p>
+      <h1>{project.name}</h1><p class="sub mono">{project.repo}</p>
+      <div class="project-heading"><p>Each app has its own deployment history and environment values.</p><a href={`/?repo=${encodeURIComponent(project.repo)}`}>Add app</a></div>
+      <section class="card"><h2>Apps &amp; deployment workflows</h2><ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} /></section>
+      <section class="card"><h2>Repository workflows</h2><p>Builds, checks, and other workflows are available in GitHub Actions. App deployment workflows are linked above.</p><a href={`https://github.com/${project.repo}/actions`} target="_blank" rel="noopener noreferrer">View all workflows in GitHub →</a></section>
+    </Layout>);
   });
 
   ui.post("/apps", guard(() => "/", async (c) => {
@@ -118,7 +116,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     return c.html(
       // Never auto-refresh a page showing a revealed value.
       <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)}>
-        <p class="muted"><a href="/">Apps</a> /</p>
+        <p class="muted"><a href="/">Projects</a> / <a href={projectPath(app.repo)}>{app.repo.split("/")[1]}</a> /</p>
         <h1>{app.name}</h1>
         <p class="sub mono">{app.repo}</p>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />

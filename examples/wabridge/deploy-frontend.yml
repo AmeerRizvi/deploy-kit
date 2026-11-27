@@ -18,6 +18,9 @@ jobs:
       contents: read
       id-token: write
     uses: AmeerRizvi/deploy-kit/.github/workflows/static.yml@v1
+    secrets:
+      DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+      DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
     with:
       app: wabridge-web
       rollback: ${{ inputs.rollback }}

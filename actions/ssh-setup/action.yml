@@ -39,7 +39,7 @@ runs:
         for name in HOST USER_NAME KEY KNOWN; do
           if [[ -z "${!name:-}" ]]; then echo "::error::deploy-kit: $name is empty. Set DEPLOY_HOST, DEPLOY_USER, DEPLOY_KNOWN_HOSTS (vars) and DEPLOY_SSH_KEY (environment secret)."; missing=1; fi
         done
-        (( missing == 0 ))
+        if (( missing != 0 )); then exit 1; fi
         [[ "$HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || { echo "::error::Bad host"; exit 1; }
         [[ "$USER_NAME" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "::error::Bad user"; exit 1; }
         [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "::error::Bad port"; exit 1; }

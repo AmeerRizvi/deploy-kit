@@ -10,6 +10,16 @@ name: deploy-kit / container
 
 on:
   workflow_call:
+    secrets:
+      DEPLOY_SSH_KEY:
+        description: Private deploy key (canonical name)
+        required: false
+      DEPLOY_SSH_PRIVATE_KEY:
+        description: Existing private deploy key (compatibility name)
+        required: false
+      DEPLOY_SSH_KNOWN_HOSTS:
+        description: Pinned host keys, when not supplied as DEPLOY_KNOWN_HOSTS variable
+        required: false
     inputs:
       app:
         description: Unique app name, e.g. wabridge-api. Used for the image name, the server folder and concurrency.

@@ -37,7 +37,7 @@ Then add the deploy public key to `~deploy/.ssh/authorized_keys`, and make sure 
 | var | `DEPLOY_USER` | `deploy` |
 | var | `DEPLOY_PORT` | optional, default 22 |
 | var | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <host>` |
-| secret | `DEPLOY_SSH_KEY` | private deploy key. Keep it an environment secret: the kit reads it from the environment, so callers need no `secrets:` block. |
+| secret | `DEPLOY_SSH_KEY` | private deploy key. Keep it an environment secret and explicitly pass its name in the caller (see below). |
 
 **Repo or org variable:** `PANEL_URL`, e.g. `https://panel.your-tailnet.ts.net`.
 
@@ -50,6 +50,8 @@ jobs:
   deploy:
     permissions: { contents: read, packages: write, id-token: write }
     uses: AmeerRizvi/deploy-kit/.github/workflows/container.yml@v1
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
     with:
       app: myapp-api                       # also the panel app name
       platform: linux/arm64                # server chip → native build runner

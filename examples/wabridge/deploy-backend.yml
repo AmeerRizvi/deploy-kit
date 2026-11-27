@@ -29,6 +29,9 @@ jobs:
       packages: write
       id-token: write
     uses: AmeerRizvi/deploy-kit/.github/workflows/container.yml@v1
+    secrets:
+      DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+      DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
     with:
       app: wabridge-api
       platform: linux/amd64          # wabridge's server is amd64 → builds natively on ubuntu-latest

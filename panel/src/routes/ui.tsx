@@ -8,12 +8,14 @@ import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
 import { back, Flash, guard as guardWith, Layout, when } from "./layout";
+import { deploymentUi } from "./deployment-ui";
 import { groupProjects, projectPath, ProjectApps } from "./projects";
 
 export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: DeployService) {
   const ui = new Hono<Env>();
   ui.use("*", requireUser(cfg));
   ui.route("/", deployRoutes(cfg, store, ds, deploys));
+  ui.route("/", deploymentUi(cfg, store, ds));
 
   const guard = (fallback: (c: any) => string, fn: (c: any) => Promise<Response>) =>
     guardWith(fallback, fn, (e) => e instanceof UserError || e instanceof FormatError);
@@ -121,6 +123,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
         <p class="sub mono">{app.repo}</p>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
 
+        <p><a href={`${base}/deployment`}>Deployment settings →</a></p>
         <DeployCard app={app} settings={settings} deploys={history} enabled={deploys.enabled} />
 
         <h2 style="margin-top:24px">Environment variables</h2>

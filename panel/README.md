@@ -101,3 +101,27 @@ bun test
 ```
 
 Tests need a Postgres at `TEST_DATABASE_URL`, default `postgres://postgres:dev@localhost:55439/postgres`.
+
+
+## Ops as the deployment source of truth
+
+Set shared SSH access under Servers → SSH access. The private key and pinned host
+keys are envelope-encrypted and never rendered back in the form. Apps reference
+the server rather than copying credentials. Set each app's Deployment settings;
+its encrypted `deploy` environment stores the validated profile. The `prod`
+environment contains runtime values for containers and public build values for
+static apps. Static build keys must start with `VITE_`, `PUBLIC_`, or `NEXT_PUBLIC_`.
+
+Call `.github/workflows/ops.yml@v1` with only the app name and Ops URL. GitHub
+Actions authenticates with OIDC; no SSH secrets or deployment variables are needed
+in GitHub. Deployment access additionally requires the app's exact assigned
+workflow on its configured main branch. Use the exact immutable GitHub OIDC
+subject, including owner and repo IDs, for both `prod` and `deploy` access lists.
+The profile and assigned host are pinned between build and deployment, so edits
+during a run require restarting it. Shared server access is fetched only after a
+successful build. Static deployments use no GitHub artifact storage.
+
+The Ops address, app identifier, workflow code, and runner selector are bootstrap
+information in Git. GitHub-generated OIDC and registry tokens are short-lived
+identities, not stored production secrets. The server's generated `app.env` is
+required to run a container and must not be edited as another configuration source.

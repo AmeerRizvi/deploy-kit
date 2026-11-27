@@ -6,6 +6,7 @@ import { DeployStore } from "./deploy-store";
 import { DeployService } from "./deploys";
 import { GitHubApp } from "./github";
 import type { Verifier } from "./oidc";
+import { deploymentApi } from "./routes/deployment-api";
 import { apiRoutes } from "./routes/api";
 import { uiRoutes } from "./routes/ui";
 import { webhookRoutes } from "./routes/webhooks";
@@ -39,6 +40,7 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
   });
 
   app.route("/api", apiRoutes(store, verify));
+  app.route("/api", deploymentApi(store, ds, verify));
   app.route("/webhooks", webhookRoutes(deploys, cfg.webhookSecret));
   app.route("/", authRoutes(cfg, store, opts.fetchImpl));
   app.route("/", uiRoutes(cfg, store, ds, deploys));

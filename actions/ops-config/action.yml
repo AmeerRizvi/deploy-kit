@@ -1,0 +1,69 @@
+name: Fetch Ops deployment configuration
+description: Authenticate with GitHub OIDC and fetch only this app's authorized deployment settings.
+inputs:
+  panel-url:
+    required: true
+    description: Ops HTTPS address
+  app:
+    required: true
+    description: App name in Ops
+  phase:
+    required: true
+    description: build or deploy
+  config-hash:
+    required: false
+    default: ''
+    description: Configuration hash from the build phase
+outputs:
+  profile:
+    value: ${{ steps.fetch.outputs.profile }}
+    description: Nonsecret deployment profile
+  config-hash:
+    value: ${{ steps.fetch.outputs.config-hash }}
+    description: Pinned configuration hash
+  file:
+    value: ${{ steps.fetch.outputs.file }}
+    description: Private response file
+runs:
+  using: composite
+  steps:
+    - id: fetch
+      shell: bash
+      env:
+        OPS_URL: ${{ inputs.panel-url }}
+        OPS_APP: ${{ inputs.app }}
+        OPS_PHASE: ${{ inputs.phase }}
+        OPS_HASH: ${{ inputs.config-hash }}
+      run: |
+        set -Eeuo pipefail
+        [[ "$OPS_URL" == https://* ]] || { echo '::error::Ops requires HTTPS'; exit 1; }
+        test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+        aud=$(jq -rn --arg v "${OPS_URL%/}" '$v|@uri')
+        token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -er .value)
+        echo "::add-mask::$token"
+        umask 077
+        mkdir -p .deploy-kit-runtime
+        chmod 700 .deploy-kit-runtime
+        file=".deploy-kit-runtime/ops-$OPS_PHASE.json"
+        touch "$file"; chmod 600 "$file"
+        body=$(jq -nc --arg app "$OPS_APP" --arg phase "$OPS_PHASE" --arg hash "$OPS_HASH" '{app:$app,phase:$phase,configHash:$hash}')
+        code=$(curl -sS --retry 3 --retry-all-errors -o "$file" -w '%{http_code}' -X POST "${OPS_URL%/}/api/v1/deployment" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body")
+        if [[ "$code" != 200 ]]; then
+          echo "::error::Ops refused deployment configuration (HTTP $code): $(jq -r '.error // "unknown error"' "$file")"
+          exit 1
+        fi
+        if [[ "$OPS_PHASE" == deploy ]]; then
+          key=$(jq -r '.server.privateKey' "$file")
+          key=${key//'%'/'%25'}; key=${key//$'\r'/'%0D'}; key=${key//$'\n'/'%0A'}
+          echo "::add-mask::$key"
+          jq -r '.runtimeEnv // {} | .[]' "$file" | while IFS= read -r value; do
+            if [[ -n "$value" ]]; then value=${value//'%'/'%25'}; echo "::add-mask::$value"; fi
+          done
+        else
+          delimiter="OPS_$(openssl rand -hex 16)"
+          jq -r --arg d "$delimiter" '.buildEnv | to_entries[] | "\(.key)<<\($d)\n\(.value)\n\($d)"' "$file" >> "$GITHUB_ENV"
+        fi
+        echo "profile=$(jq -c .profile "$file")" >> "$GITHUB_OUTPUT"
+        echo "config-hash=$(jq -r .configHash "$file")" >> "$GITHUB_OUTPUT"
+        echo "file=$file" >> "$GITHUB_OUTPUT"
+        echo "Fetched $OPS_PHASE configuration from Ops."

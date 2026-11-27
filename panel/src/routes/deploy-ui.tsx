@@ -141,7 +141,7 @@ export function deployRoutes(cfg: Config, store: Store, ds: DeployStore, deploys
               <tbody>
                 {servers.map((s) => (
                   <tr>
-                    <td><b>{s.name}</b></td>
+                    <td><b>{s.name}</b><div><a href={`/servers/${s.name}/access`}>SSH access</a></div></td>
                     <td class="mono">{s.host}</td>
                     <td><span class="pill">{s.arch}</span></td>
                     <td>{s.apps.length ? s.apps.map((a) => <a href={`/apps/${a}`} class="pill" style="text-decoration:none">{a}</a>) : <span class="muted">none</span>}</td>

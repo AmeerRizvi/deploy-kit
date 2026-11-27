@@ -77,3 +77,12 @@ create table if not exists deploys (
 create index if not exists deploys_app on deploys (app_id, id desc);
 create index if not exists deploys_active on deploys (status) where status in ('dispatching', 'queued', 'in_progress', 'waiting', 'requested', 'pending');
 create unique index if not exists deploys_run on deploys (run_id) where run_id is not null;
+
+-- Shared SSH access is encrypted separately from application runtime settings.
+create table if not exists server_access (
+  server_id uuid primary key references servers(id) on delete cascade,
+  data_key text not null,
+  payload text not null,
+  updated_by text not null,
+  updated_at timestamptz not null default now()
+);

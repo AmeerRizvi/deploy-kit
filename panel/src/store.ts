@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import { SQL } from "bun";
 import { decryptValue, encryptValue, newDataKey, unwrapDataKey } from "./crypto";
 
@@ -22,6 +23,32 @@ export class Store {
 
   close() {
     return this.sql.close();
+  }
+
+  async setServerAccess(serverId: string, access: { user: string; port: number; privateKey: string; knownHosts: string }, actor: string) {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(access.user) || !Number.isInteger(access.port) || access.port < 1 || access.port > 65535) throw new UserError("Invalid SSH user or port");
+    if (!access.knownHosts.trim()) throw new UserError("Pinned SSH host keys are required");
+    if (!access.privateKey.trim()) throw new UserError("SSH private key is required");
+    // OpenSSH keys are validated by ssh-keygen during import; PEM keys can be validated here.
+    if (!access.privateKey.includes('BEGIN OPENSSH PRIVATE KEY')) {
+      try { createPrivateKey(access.privateKey); } catch { throw new UserError("Use an unencrypted SSH private key"); }
+    }
+    const scope = `server:${serverId}`;
+    const wrapped = newDataKey(this.master, scope);
+    const dk = unwrapDataKey(this.master, wrapped, scope);
+    const payload = encryptValue(dk, scope, 'ssh', 'access', JSON.stringify(access));
+    await this.sql.begin(async tx => {
+      await tx`insert into server_access (server_id,data_key,payload,updated_by) values (${serverId},${wrapped},${payload},${actor}) on conflict (server_id) do update set data_key=excluded.data_key,payload=excluded.payload,updated_by=excluded.updated_by,updated_at=now()`;
+      await tx`insert into audit (actor,action,detail) values (${actor},'server.access.set',${serverId})`;
+    });
+  }
+
+  async getServerAccess(serverId: string): Promise<{user:string;port:number;privateKey:string;knownHosts:string}|null> {
+    const [row] = await this.sql`select data_key,payload from server_access where server_id=${serverId}`;
+    if (!row) return null;
+    const scope = `server:${serverId}`;
+    const dk = unwrapDataKey(this.master,row.data_key,scope);
+    return JSON.parse(decryptValue(dk,scope,'ssh','access',row.payload));
   }
 
   // ---------- apps ----------

@@ -5,7 +5,7 @@ import type { Config } from "../config";
 import { deployedVersion, type AppSettings, type Deploy, type DeployStore, type Server } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { UserError, type App, type Store } from "../store";
-import { Card, Empty, Flash, Layout, PageHead, Sheet, back, guard } from "./layout";
+import { Empty, Flash, Layout, Notice, PageHead, Sheet, back, guard } from "./layout";
 
 export function ago(d: Date | string): string {
   const s = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 1000));
@@ -43,17 +43,17 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
         {ready && (
           <div class="actions">
             {settings.kind === "static" && (
-              <form method="post" action={`${base}/rollback`} class="inline"><button data-confirm="Slide to roll back">Roll back one release</button></form>
+              <a class="btn" href="#confirm-rollback">Roll back one release</a>
             )}
             <form method="post" action={`${base}/deploy`} style="display:flex;gap:8px">
-              <input name="ref" class="mono" placeholder={settings.deployRef || "main"} aria-label="Branch" title="Branch (empty = default)" style="width:140px;min-width:0" />
+              <input name="ref" class="mono" placeholder={settings.deployRef || "main"} aria-label="Branch" title="Branch (empty = default)" style="width:160px" />
               <button class="primary" disabled={busy}>Deploy</button>
             </form>
           </div>
         )}
       </div>
-      {!enabled && <div class="card-body"><div class="notice" style="margin:0">Deploy buttons are off: the GitHub App isn't configured (see panel/README.md).</div></div>}
-      {enabled && !settings.workflow && <div class="card-body"><div class="notice" style="margin:0">Set the workflow file in App settings below to enable deploys.</div></div>}
+      {!enabled && <div class="card-body"><Notice>Deploy buttons are off: the GitHub App isn't configured (see panel/README.md).</Notice></div>}
+      {enabled && !settings.workflow && <div class="card-body"><Notice>Set the workflow file in App settings below to enable deploys.</Notice></div>}
       {deploys.length === 0 ? (
         <div class="empty">No deploys from the panel yet.</div>
       ) : (
@@ -67,15 +67,15 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
                 <td class="mono">{d.action === "rollback" ? <span class="muted">previous</span> : short(deployedVersion(d))}</td>
                 <td>
                   <StatusPill d={d} />
-                  {d.error && <div class="muted" style="font-size:12px;max-width:320px">{d.error}</div>}
+                  {d.error && <div class="muted" style="max-width:320px;margin-top:4px">{d.error}</div>}
                 </td>
                 <td class="muted">{d.requestedBy}</td>
                 <td class="muted nowrap">{ago(d.createdAt)}</td>
                 <td class="right nowrap">
-                  {d.runUrl && <a href={d.runUrl} target="_blank" rel="noopener noreferrer">Logs ↗</a>}
+                  {d.runUrl && <a class="btn ghost sm" href={d.runUrl} target="_blank" rel="noopener noreferrer">Logs ↗</a>}
                   {ready && settings.kind === "container" && d.status === "completed" && d.conclusion === "success" && deployedVersion(d) && (
-                    <form method="post" action={`${base}/redeploy/${d.id}`} class="inline" style="margin-left:12px">
-                      <button class="link" title="Send this exact image again (rollback to this version)">Redeploy</button>
+                    <form method="post" action={`${base}/redeploy/${d.id}`} class="inline">
+                      <button class="ghost sm" title="Send this exact image again (rollback to this version)">Redeploy</button>
                     </form>
                   )}
                 </td>
@@ -83,6 +83,9 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
             ))}
           </tbody>
         </table></div>
+      )}
+      {ready && settings.kind === "static" && (
+        <Sheet id="confirm-rollback" title="Roll back one release?" sub={<>The site switches back to the release before the live one. You can deploy again at any time.</>} action={`${base}/rollback`} submit="Roll back" destructive />
       )}
     </section>
   );
@@ -93,7 +96,8 @@ export function SettingsCard(props: { app: App; settings: AppSettings; servers: 
   return (
     <section class="card">
       <div class="card-head"><div><h2>App settings</h2><p class="sub">What the Deploy button runs, and where.</p></div></div>
-      <form method="post" action={`/apps/${app.name}/settings`} class="card-body">
+      <form method="post" action={`/apps/${app.name}/settings`}>
+        <div class="card-body">
         <div class="fields">
         <div class="field">
           <label>Type</label>
@@ -112,7 +116,8 @@ export function SettingsCard(props: { app: App; settings: AppSettings; servers: 
           </select>
         </div>
         </div>
-        <button>Save settings</button>
+        </div>
+        <div class="card-foot"><button class="primary">Save settings</button></div>
       </form>
     </section>
   );
@@ -136,11 +141,11 @@ export function deployRoutes(cfg: Config, store: Store, ds: DeployStore, deploys
     return c.html(
       <Layout title="Servers" user={c.get("user")} nav="servers">
         <PageHead title="Servers" sub="Where apps run. The chip decides which runner builds an app's image.">
-          {servers.length > 0 && <a class="btn primary" href="#add-server">+ Add server</a>}
+          {servers.length > 0 && <a class="btn primary" href="#add-server">Add server</a>}
         </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
         <div class="card">
-          {servers.length === 0 ? <Empty title="No servers yet" cta={["+ Add your first server", "#add-server"]}>Add a machine so apps have somewhere to run.</Empty> : (
+          {servers.length === 0 ? <Empty title="No servers yet" cta={["Add your first server", "#add-server"]}>Add a machine so apps have somewhere to run.</Empty> : (
             <div class="table-scroll"><table>
               <thead><tr><th>Name</th><th>Host</th><th>Chip</th><th>Apps</th><th>Note</th><th class="right"></th></tr></thead>
               <tbody>
@@ -148,7 +153,7 @@ export function deployRoutes(cfg: Config, store: Store, ds: DeployStore, deploys
                   <tr>
                     <td><b>{s.name}</b></td>
                     <td class="mono">{s.host}</td>
-                    <td><span class="pill">{s.arch}</span></td>
+                    <td><span class="pill secondary">{s.arch}</span></td>
                     <td>{s.apps.length ? s.apps.map((a) => <a href={`/apps/${a}`} class="pill">{a}</a>) : <span class="muted">none</span>}</td>
                     <td class="muted">{s.note}</td>
                     <td class="right"><a class="btn sm" href={`/servers/${s.name}/access`}>SSH access</a></td>

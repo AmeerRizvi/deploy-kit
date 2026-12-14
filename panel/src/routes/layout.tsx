@@ -1,356 +1,307 @@
 /** @jsxImportSource hono/jsx */
 import type { Child } from "hono/jsx";
-import { GLASS_CSS, GLASS_JS, LAYERS } from "../client-bundle";
+import { OPS_JS } from "../assets";
 
-// Design: Liquid Glass on a quiet, neutral page. One ink colour, one accent (links and focus only),
-// status colours only where they carry meaning. Glass hosts follow the library's own components
-// (GlassCard, GlassButton, GlassButtonGroup, GlassTabs/GlassLens): the CSS here is their look
-// before the WebGL glass draws, and the permanent look without WebGL2 or JavaScript.
-// Server-rendered: disclosures use <details>, tabs are links, sheets open with #anchors.
+// Design: a shadcn/ui admin shell (neutral theme, "inset" sidebar), hand-written so there is no build
+// step. The only script is the safe auto-refresh while deploys run (src/assets/ops.js). Calm and static: no animations, colour only where state needs it.
+// Server-rendered: tabs are links, dialogs open with #anchors, light/dark follows the system.
 const css = `
-${LAYERS}
-/* Page-to-page navigation as a view transition: the sidebar keeps its place; only the content changes. */
-@view-transition{navigation:auto}
-.side{view-transition-name:sidebar}
-main{view-transition-name:content}
-/* The new page's glass draws a frame or two after it appears: hold the old sidebar (already showing the
-   new selection, its lens having travelled there) over it until then, and cut over when the glass is in. */
-::view-transition-group(sidebar){animation:none}
-::view-transition-old(sidebar){animation:vt-hold .24s step-end both}
-::view-transition-new(sidebar){animation:vt-show .24s step-end both}
-@keyframes vt-hold{to{opacity:0}}
-@keyframes vt-show{from{opacity:0}to{opacity:1}}
-::view-transition-old(content),::view-transition-new(content){animation-duration:.2s}
-/* In-page navigation (data-glass-ui): only the content takes part, the rest of the page stays live, so the
-   sidebar's lens keeps sliding while the next page comes in. */
-html[data-glass-ui]{view-transition-name:none}
-html[data-glass-ui] .side{view-transition-name:none}
-@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
-@layer panel{
 :root{
-  --bg:#f4f4f5;--fg:#09090b;--muted:#71717a;--faint:#a1a1aa;--line:rgba(9,9,11,.08);--line-strong:rgba(9,9,11,.14);
-  --subtle:rgba(9,9,11,.04);--surface:#fff;
-  --ink:#18181b;--ink-fg:#fafafa;--link:#2563eb;--ring:0 0 0 3px rgba(37,99,235,.25);
-  --ok:#16a34a;--bad:#dc2626;--run:#2563eb;
-  --grid:rgba(9,9,11,.045);
-  --glass-fill:rgba(255,255,255,.7);--glass-edge:rgba(255,255,255,.6);
-  --card-shadow:0 16.5px 36px rgba(0,0,0,.08),0 26.4px 55.9px rgba(0,0,0,.08);
-  --highlight:#fff;
-  --btn-border:rgba(0,0,0,.1);--btn-bg:rgba(255,255,255,.6);--btn-fg:#171717;--track:rgba(0,0,0,.05);color-scheme:light;
+  --background:#fff;--foreground:#0a0a0a;--card:#fff;--muted:#f5f5f5;--muted-foreground:#737373;
+  --accent:#f5f5f5;--border:#e5e5e5;--input:#e5e5e5;--ring:#a1a1a1;
+  --primary:#171717;--primary-foreground:#fafafa;--destructive:#dc2626;
+  --sidebar:#fafafa;--sidebar-accent:#f0f0f0;--sidebar-border:#e5e5e5;
+  --ok:#16a34a;--run:#2563eb;--link:#2563eb;color-scheme:light;
 }
-:root[data-theme=dark]{
-  --bg:#09090b;--fg:#fafafa;--muted:#a1a1aa;--faint:#71717a;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
-  --subtle:rgba(255,255,255,.05);--surface:#18181b;
-  --ink:#fafafa;--ink-fg:#09090b;--link:#60a5fa;--ring:0 0 0 3px rgba(96,165,250,.3);
-  --ok:#4ade80;--bad:#f87171;--run:#60a5fa;
-  --grid:rgba(255,255,255,.05);
-  --glass-fill:rgba(0,0,0,.7);--glass-edge:rgba(255,255,255,.25);
-  --highlight:#3f3f46;
---btn-border:rgba(255,255,255,.15);--btn-bg:rgba(255,255,255,.1);--btn-fg:#fff;--track:rgba(255,255,255,.08);color-scheme:dark;}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
-  --bg:#09090b;--fg:#fafafa;--muted:#a1a1aa;--faint:#71717a;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
-  --subtle:rgba(255,255,255,.05);--surface:#18181b;
-  --ink:#fafafa;--ink-fg:#09090b;--link:#60a5fa;--ring:0 0 0 3px rgba(96,165,250,.3);
-  --ok:#4ade80;--bad:#f87171;--run:#60a5fa;
-  --grid:rgba(255,255,255,.05);
-  --glass-fill:rgba(0,0,0,.7);--glass-edge:rgba(255,255,255,.25);
-  --highlight:#3f3f46;
---btn-border:rgba(255,255,255,.15);--btn-bg:rgba(255,255,255,.1);--btn-fg:#fff;--track:rgba(255,255,255,.08);color-scheme:dark;}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;background:var(--bg)}
-body{margin:0;min-height:100vh;position:relative;z-index:0;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased;background:transparent}
-/* the page the glass bends: a plain field with a fine grid (real elements, so the glass can paint them) */
-.backdrop{position:fixed;inset:0;z-index:-2;pointer-events:none;background:var(--bg)}
-.backdrop-grid{position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:32px 32px}
-a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
-[data-island] a{color:inherit}[data-island] a:hover{text-decoration:none}
-code,.mono,textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
-code{background:var(--subtle);border:1px solid var(--line);border-radius:6px;padding:0 5px}
-::selection{background:rgba(37,99,235,.2)}
+@media (prefers-color-scheme:dark){:root{
+  --background:#0a0a0a;--foreground:#fafafa;--card:#171717;--muted:#262626;--muted-foreground:#a1a1a1;
+  --accent:#262626;--border:rgba(255,255,255,.1);--input:rgba(255,255,255,.15);--ring:#737373;
+  --primary:#e5e5e5;--primary-foreground:#171717;--destructive:#f87171;
+  --sidebar:#171717;--sidebar-accent:#262626;--sidebar-border:rgba(255,255,255,.1);
+  --ok:#4ade80;--run:#60a5fa;--link:#60a5fa;color-scheme:dark;
+}}
+*,::before,::after{box-sizing:border-box;border:0 solid var(--border)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:var(--sidebar);color:var(--foreground);
+  font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+p a,.hint a,.empty a,td a.link{color:var(--link)}p a:hover,.hint a:hover,.empty a:hover{text-decoration:underline}
+code,.mono,textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.mono{font-size:13px}
+code{font-size:12px;background:var(--muted);border-radius:4px;padding:1px 5px}
+h1,h2,h3,p{margin:0}
+svg{flex:none}
 
-/* GlassCard (cards, sidebar, tiles, sheets): 28px corners, 70% tint, 5px frost, white rim line */
-.card,.side,.stat{position:relative;isolation:isolate;border-radius:28px;border:1px solid var(--glass-edge);background:var(--glass-fill);
-  -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:var(--card-shadow)}
-/* text follows the tone the glass ends up (the library sets data-glass-tone), as its components do */
-[data-glass-host][data-glass-tone=light]:not(.primary){color:#171717}
-[data-glass-host][data-glass-tone=dark]:not(.primary){color:#fff}
-
-/* shell */
-.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
-.side{position:sticky;top:16px;margin:16px 0 16px 16px;height:calc(100vh - 32px);display:flex;flex-direction:column;gap:2px;padding:18px 12px;z-index:2}
-.brand{display:flex;align-items:center;gap:10px;padding:2px 10px 20px;font-weight:600;font-size:15px;letter-spacing:-.01em;color:inherit}
-.brand:hover{text-decoration:none}
-.brand i{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;font-style:normal;font-size:13px;background:var(--ink);color:var(--ink-fg)}
-.brand small{display:block;font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:0}
-.nav-label{padding:8px 12px 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
-.theme-switch{margin-top:auto;padding:0 6px 10px}.theme-switch:empty{display:none}.theme-switch:empty+.me{margin-top:auto}
-.side .me{display:flex;align-items:center;gap:10px;padding:8px 6px 0 8px}
-.me .who{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
-.me .who b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.me .who small{font-size:11.5px;color:var(--muted)}
-.me form{display:flex;margin:0}
-.avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:99px;flex:none;font-size:12px;font-weight:600;text-transform:uppercase;background:var(--ink);color:var(--ink-fg)}
-main{width:100%;max-width:1160px;margin:0 auto;padding:44px 40px 72px}
+/* ---------- shell: sidebar + inset content ---------- */
+.shell{display:flex;min-height:100vh}
+.sidebar{position:sticky;top:0;width:256px;height:100vh;flex:none;display:flex;flex-direction:column;padding:8px;background:var(--sidebar)}
+.sb-head{padding:8px}
+.brand{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px}
+.brand:hover{background:var(--sidebar-accent)}
+.logo{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--primary);color:var(--primary-foreground)}
+.logo svg{width:16px;height:16px}
+.brand-text{display:flex;flex-direction:column;line-height:1.25}
+.brand-text b{font-size:14px;font-weight:600}
+.brand-text small{font-size:12px;color:var(--muted-foreground)}
+.sb-group{padding:8px}
+.sb-label{height:32px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted-foreground)}
+.sb-menu{display:flex;flex-direction:column;gap:4px}
+.sb-item{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:6px;font-size:14px;color:var(--foreground)}
+.sb-item svg{width:16px;height:16px;color:var(--muted-foreground)}
+.sb-item:hover{background:var(--sidebar-accent)}
+.sb-item[aria-current=page]{background:var(--sidebar-accent);font-weight:500}
+.sb-item[aria-current=page] svg{color:var(--foreground)}
+.sb-foot{margin-top:auto;padding:8px}
+.user{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px}
+.avatar{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:8px;background:var(--muted);font-size:13px;font-weight:600;text-transform:uppercase}
+.user .who{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.user .who b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.user .who small{font-size:12px;color:var(--muted-foreground)}
+.user form{display:flex;margin:0}
+.inset{flex:1;min-width:0;margin:8px 8px 8px 0;border-radius:12px;background:var(--background);border-width:1px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.topbar{display:flex;align-items:center;gap:8px;height:56px;padding:0 24px;border-bottom-width:1px}
+main{max-width:1200px;margin:0 auto;padding:24px 24px 64px}
 @media (max-width:860px){
-  .shell{grid-template-columns:minmax(0,1fr)}
-  .side{position:sticky;top:8px;margin:8px;height:auto;flex-direction:row;align-items:center;padding:8px 10px;border-radius:24px}
-  .brand{padding:0 6px 0 2px}.brand>span,.nav-label{display:none}
-  .nav{flex-direction:row!important;overflow-x:auto;min-width:0;flex:1}
-  .side .me{margin:0;padding:0}.me .who,.side .me form{display:none}
-  .head{align-items:flex-start}
-  main{padding:22px 14px 56px}
-  .stats{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}.stat{padding:14px 16px!important;border-radius:22px!important}.stat b{font-size:24px!important}
-  h1{font-size:26px!important}
+  .shell{flex-direction:column}
+  .sidebar{position:static;width:auto;height:auto;flex-direction:row;align-items:center;gap:4px;padding:8px}
+  .sb-head,.sb-group,.sb-foot{padding:0}.sb-label,.brand-text,.user .who{display:none}
+  .sb-group{flex:1;overflow-x:auto}.sb-menu{flex-direction:row}.sb-foot{margin:0}.user{padding:0}
+  .inset{margin:0 8px 8px}.topbar{padding:0 16px}main{padding:20px 16px 48px}
 }
 
-/* page header */
-.crumbs{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px;margin-bottom:8px}
-.crumbs a{color:var(--muted)}.crumbs a:hover{color:var(--fg);text-decoration:none}
-.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:28px}
-h1{font-size:30px;line-height:1.15;letter-spacing:-.025em;margin:0;font-weight:650}
-h2{font-size:15px;margin:0;font-weight:600;letter-spacing:-.01em}
-h3{font-size:13px;margin:0 0 8px;font-weight:600}
-.sub{color:var(--muted);margin:6px 0 0}
+/* ---------- breadcrumb + page heading ---------- */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:var(--muted-foreground)}
+.crumbs a:hover{color:var(--foreground)}
+.crumbs .sep{width:14px;height:14px}
+.crumbs [aria-current=page]{color:var(--foreground)}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+h1{font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-.025em}
+h2{font-size:16px;line-height:1.3;font-weight:600}
+.sub{margin-top:4px;color:var(--muted-foreground);font-size:14px}
 .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:40px 0 14px}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:32px 0 16px}
 
-/* overview tiles: small GlassCards; colour only when a number needs attention */
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:28px}
-.stat{padding:18px 20px}
-.stat span{font-size:12.5px;color:var(--muted);font-weight:500}
-.stat b{display:block;font-size:30px;line-height:1.1;font-weight:650;letter-spacing:-.03em;margin-top:8px;font-variant-numeric:tabular-nums}
-.stat.bad b{color:var(--bad)}
+/* ---------- cards ---------- */
+.card{background:var(--card);border-width:1px;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.05);margin-bottom:16px}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:20px 24px}
+.card-head .sub{margin-top:4px}
+.card-head+.card-body{padding-top:0}
+.card-body{padding:20px 24px}
+.card-foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px;border-top-width:1px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:860px){.grid2{grid-template-columns:1fr}}
 
-/* cards */
-.card{margin-bottom:20px}
-.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 22px;border-bottom:1px solid var(--line)}
-.card-head .sub{margin:2px 0 0;font-size:13px}
-.card-body{padding:22px}
-.card-foot{padding:14px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
-.empty{padding:44px 16px;text-align:center;color:var(--muted)}
-.empty b{display:block;color:var(--fg);font-size:15px;font-weight:600;margin-bottom:4px}
+/* stat cards (dashboard row) */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-bottom:24px}
+.stat{background:var(--card);border-width:1px;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.05);padding:20px 24px}
+.stat span{display:block;font-size:14px;font-weight:500;color:var(--muted-foreground)}
+.stat b{display:block;margin-top:6px;font-size:28px;line-height:1.1;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat.bad b{color:var(--destructive)}
+
+/* empty state */
+.empty{padding:48px 16px;text-align:center;color:var(--muted-foreground);font-size:14px}
+.empty b{display:block;margin-bottom:4px;color:var(--foreground);font-size:16px;font-weight:600}
 .empty .btn{margin-top:16px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media (max-width:860px){.grid2{grid-template-columns:1fr}}
 
-/* tables: the card has no overflow clip (it would cut the glass), so the scroller rounds itself */
-.table-scroll{overflow-x:auto;border-radius:0 0 27px 27px}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:12px 22px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--muted);font-weight:500;font-size:12px;white-space:nowrap}
-tbody tr:hover td{background:var(--subtle)}
-tr:last-child td{border-bottom:0}
-td .muted{font-size:12.5px}
-td.right,th.right{text-align:right}
+/* ---------- table ---------- */
+.table-scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;vertical-align:middle;border-bottom-width:1px}
+th{height:40px;padding:0 12px;font-weight:500;color:var(--muted-foreground);white-space:nowrap}
+td{padding:10px 12px}
+th:first-child,td:first-child{padding-left:24px}th:last-child,td:last-child{padding-right:24px}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:color-mix(in srgb,var(--muted) 50%,transparent)}
+td .muted{font-size:13px}
+.right{text-align:right}
 
-/* forms */
-label:is(:not([data-island] *),[data-popover-form] *){display:block;font-size:14px;font-weight:500;margin:0 0 8px}
-.hint{color:var(--muted);font-size:12.5px;margin:6px 0 0}
-.field{margin-bottom:18px}
-:is(input,textarea,select):not([aria-hidden=true]):is(:not([data-island] *),[data-popover-form] *){font:inherit;font-size:15px;color:var(--fg);background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:0 20px;height:48px;width:100%;outline:none;transition:border-color .15s,box-shadow .15s}
-/* chevron drawn with gradients: the panel's CSP blocks data: images in CSS */
-select{appearance:none;-webkit-appearance:none;padding-right:34px;
-  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
-  background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat}
-textarea:not([aria-hidden=true]):is(:not([data-island] *),[data-popover-form] *){height:auto;min-height:96px;padding:12px 18px;border-radius:22px;resize:vertical;line-height:1.45;font-size:13px}
-input:focus,textarea:focus,select:focus{border-color:var(--link);box-shadow:var(--ring)}
-input[readonly]{color:var(--muted);background-color:var(--subtle)}
-input::placeholder,textarea::placeholder{color:var(--faint)}
-.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.row>*{flex:1;min-width:160px}.row>.fit{flex:0;min-width:0}
-.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 14px}
-/* a sheet's form inside its GlassPopover: the popover gives the padding and the title */
-[data-popover-form] .card-body{padding:4px 0 0}
-[data-popover-form] .card-foot{padding:4px 0 0;border:0}
-[data-popover-form] .hint{margin-top:0}
-
-/* GlassButton: a pill; clear glass by default, tinted (solid ink) for the one primary action.
-   No CSS transforms or transitions on the host: the glass engine swells, presses and pulls it. */
-:is(button:not([data-island] *),.btn){position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 20px;flex-shrink:0;
-  font:inherit;font-size:14px;font-weight:600;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;text-decoration:none;border-radius:999px;
-  border:1px solid var(--btn-border);background:var(--btn-bg);color:var(--btn-fg);box-shadow:0 1px 2px rgba(0,0,0,.05);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-:is(button,.btn):hover{text-decoration:none}
-button:focus-visible,.btn:focus-visible,summary:focus-visible,.nav>[role=tab]:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px #3291ff}
-button:disabled{opacity:.4;cursor:not-allowed}
-button.primary,.btn.primary{border-color:transparent;background:var(--ink);color:var(--ink-fg);box-shadow:none}
-button.sm,.btn.sm{height:32px;padding:0 16px;font-size:13px;gap:6px}
-button.icon,.btn.icon{width:32px;height:32px;padding:0}
-:is(button:not([data-island] *),.btn) svg{width:16px;height:16px;flex:none}
-button.icon svg,.btn.icon svg{width:15px;height:15px}
-button.link,button.danger{height:auto;border:0;background:none;padding:0;color:var(--link);font-weight:500;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;isolation:auto}
-button.danger{color:var(--bad)}
-button.link:hover,button.danger:hover{text-decoration:underline}
+/* ---------- buttons ---------- */
+.btn,button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;flex-shrink:0;
+  font:inherit;font-size:14px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;user-select:none;
+  border-radius:6px;border-width:1px;border-color:var(--border);background:var(--background);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.btn:hover,button:hover{background:var(--accent)}
+.btn:focus-visible,button:focus-visible,.sb-item:focus-visible,.tabs a:focus-visible,a:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+button:disabled{opacity:.5;pointer-events:none}
+.btn.primary,button.primary{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.btn.primary:hover,button.primary:hover{background:color-mix(in srgb,var(--primary) 90%,transparent)}
+.btn.destructive,button.destructive{background:var(--destructive);color:#fff;border-color:transparent}
+.btn.destructive:hover,button.destructive:hover{background:color-mix(in srgb,var(--destructive) 90%,transparent)}
+.btn.ghost,button.ghost{border-color:transparent;background:transparent;box-shadow:none}
+.btn.ghost:hover,button.ghost:hover{background:var(--accent)}
+.btn.sm,button.sm{height:32px;padding:0 12px;gap:6px;font-size:13px}
+.btn.icon,button.icon{width:32px;height:32px;padding:0}
+.btn svg,button svg{width:16px;height:16px}
+button.link,button.danger{height:auto;padding:0;border:0;background:none;box-shadow:none;color:var(--link);font-weight:500}
+button.danger{color:var(--destructive)}
+button.link:hover,button.danger:hover{background:none;text-decoration:underline}
 form.inline{display:inline}
+.btn-group{display:inline-flex}
+.btn-group .btn{border-radius:0;margin-left:-1px}
+.btn-group .btn:first-child{border-radius:6px 0 0 6px;margin-left:0}.btn-group .btn:last-child{border-radius:0 6px 6px 0}
 
-/* GlassButtonGroup: related actions share one body of white tinted glass; items are plain */
-.group{position:relative;isolation:isolate;display:inline-flex;align-items:center;padding:4px;border-radius:999px;background:#fff;color:#171717;font-weight:600;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px rgba(0,0,0,.06)}
-.group .item{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;min-width:32px;padding:0 14px;border-radius:999px;color:inherit;font-size:14px}
-.group .item:hover{text-decoration:none;background:rgba(0,0,0,.04)}
-.group .sep{width:1px;height:50%;min-height:14px;margin:0 2px;background:currentColor;opacity:.2}
+/* ---------- forms ---------- */
+label{display:block;margin-bottom:8px;font-size:14px;font-weight:500;line-height:1}
+.field{margin-bottom:16px}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 16px}
+.hint{margin-top:8px;color:var(--muted-foreground);font-size:13px}
+input,textarea,select{width:100%;height:36px;padding:4px 12px;font:inherit;font-size:14px;color:var(--foreground);
+  background:transparent;border-width:1px;border-color:var(--input);border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.05);outline:none}
+input.mono,textarea{font-size:13px}
+textarea{height:auto;min-height:96px;padding:8px 12px;line-height:1.5;resize:vertical}
+input:focus,textarea:focus,select:focus{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+input[readonly]{background:var(--muted);color:var(--muted-foreground)}
+input::placeholder,textarea::placeholder{color:var(--muted-foreground)}
+select{appearance:none;-webkit-appearance:none;padding-right:32px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted-foreground) 50%),linear-gradient(135deg,var(--muted-foreground) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+select option{background:var(--card);color:var(--foreground)}
 
-/* GlassTabs / GlassLens: a flat track; the selected option holds the highlight the lens rests on */
-.tabs,.nav{position:relative;isolation:isolate;display:flex}
-.tabs{gap:4px;padding:4px;border-radius:999px;background:var(--track);width:max-content;max-width:100%;overflow-x:auto}
-.nav{flex-direction:column;gap:2px}
-.nav>[role=tab],.tabs>[role=tab]{position:relative;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-weight:600;color:var(--muted);transition:color .2s}
-.nav>[role=tab]:hover,.tabs>[role=tab]:hover{color:var(--fg);text-decoration:none}
-.nav>[role=tab][aria-selected=true],.tabs>[role=tab][aria-selected=true]{color:var(--fg)}
-.nav[data-glass-traveling]>[role=tab][aria-selected=true]{color:var(--muted)}
-.nav>[role=tab]>span,.tabs>[role=tab]>span{position:relative;z-index:20;display:inline-flex;align-items:center;gap:10px}
-.tabs [role=tab]{height:32px;padding:0 14px;border-radius:999px;font-size:13px}
-.nav [role=tab]{height:38px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:500}
-.nav [role=tab][aria-selected=true]{font-weight:600}
-[data-glass-highlight]{position:absolute;inset:0;border-radius:inherit;background:var(--highlight);box-shadow:0 1px 2px rgba(0,0,0,.06)}
-[data-glass-moving] [data-glass-highlight]{opacity:0}
-.nav svg{width:17px;height:17px;flex:none}
+/* ---------- tabs (links) ---------- */
+.tabs{display:inline-flex;align-items:center;height:36px;padding:3px;border-radius:8px;background:var(--muted);max-width:100%;overflow-x:auto}
+.tabs a{display:inline-flex;align-items:center;height:100%;padding:0 12px;border-radius:6px;font-size:14px;font-weight:500;color:var(--muted-foreground);white-space:nowrap}
+.tabs a:hover{color:var(--foreground)}
+.tabs a[aria-selected=true]{background:var(--background);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 
-/* sheet: a GlassCard over a dimmed page, opened by a link to #id and closed by any link to # (no JS) */
-.sheet{display:none;position:fixed;inset:0;z-index:50;place-items:center;padding:24px 16px;overflow-y:auto}
-.sheet:target{display:grid;animation:fade .2s ease-out}
-.sheet-scrim{position:fixed;inset:0;background:rgba(9,9,11,.35)}
-.sheet .card{width:min(560px,100%);margin:0;animation:rise .35s cubic-bezier(.2,.8,.2,1);--glass-fill:var(--surface)}
-.sheet .card.wide{width:min(720px,100%)}
-.sheet .card-head{border-bottom:0;padding-bottom:6px}
-.sheet .card-foot{border-top:0;padding-top:0}
-@keyframes fade{from{opacity:0}}
-@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+/* ---------- dialog: opened by a link to #id, closed by any link to # ---------- */
+.dialog{display:none;position:fixed;inset:0;z-index:50;place-items:center;padding:16px;overflow-y:auto}
+.dialog:target{display:grid}
+.dialog-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5)}
+.dialog-content{position:relative;width:min(512px,100%);background:var(--background);border-width:1px;border-radius:10px;padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.15)}
+.dialog-content.wide{width:min(720px,100%)}
+.dialog-content h2{font-size:18px}
+.dialog-close{position:absolute;top:14px;right:14px;opacity:.7}.dialog-close:hover{opacity:1}
+.dialog-body{margin-top:20px}
+.dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+@media (max-width:640px){.dialog-foot{flex-direction:column-reverse}.dialog-foot>*{width:100%}}
 
-/* disclosure */
-details.drop>summary{list-style:none;display:inline-flex}details.drop>summary::-webkit-details-marker{display:none}
-details.drop .panel{margin-top:12px}
-details.more>summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:500;padding:14px 22px;list-style:none}
-details.more>summary::-webkit-details-marker{display:none}
-details.more>summary::before{content:"+";display:inline-block;width:14px}
-details.more[open]>summary::before{content:"−"}
-details.more[open]>summary{border-bottom:1px solid var(--line)}
+/* ---------- badges + status ---------- */
+.pill{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;margin-right:4px;border-radius:6px;border-width:1px;
+  font-size:12px;font-weight:500;color:var(--foreground);background:var(--background);white-space:nowrap;vertical-align:middle}
+a.pill:hover{background:var(--accent)}
+.pill.secondary{background:var(--muted);border-color:transparent}
+.st{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;border-width:1px;font-size:12px;font-weight:500;white-space:nowrap;color:var(--muted-foreground)}
+.st::before{content:"";width:6px;height:6px;border-radius:99px;background:currentColor}
+.st.success{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,transparent);background:color-mix(in srgb,var(--ok) 8%,transparent)}
+.st.failure,.st.dispatch_failed,.st.lost,.st.cancelled,.st.timed_out,.st.startup_failure{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 30%,transparent);background:color-mix(in srgb,var(--destructive) 8%,transparent)}
+.st.active{color:var(--run);border-color:color-mix(in srgb,var(--run) 30%,transparent);background:color-mix(in srgb,var(--run) 8%,transparent)}
+.st.none{border-color:transparent;padding:0}
 
-/* badges + status: neutral chips; colour only for state */
-.pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;background:var(--subtle);border:1px solid var(--line);font-size:11.5px;font-weight:500;color:var(--muted);margin-right:4px;white-space:nowrap}
-a.pill:hover{color:var(--fg);text-decoration:none;border-color:var(--line-strong)}
-.st{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;white-space:nowrap;color:var(--muted)}
-.st::before{content:"";width:7px;height:7px;border-radius:99px;background:currentColor}
-.st.success{color:var(--ok)}
-.st.failure,.st.dispatch_failed,.st.lost,.st.cancelled,.st.timed_out,.st.startup_failure{color:var(--bad)}
-.st.active{color:var(--run)}.st.active::before{animation:pulse 1.2s ease-in-out infinite}
-.st.none::before{background:var(--line-strong)}
-@keyframes pulse{50%{opacity:.3}}
+/* ---------- alerts ---------- */
+.flash,.notice{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;margin-bottom:16px;border-width:1px;border-radius:8px;font-size:14px;background:var(--card)}
+.flash svg,.notice svg{width:16px;height:16px;margin-top:2px}
+.flash.ok svg{color:var(--ok)}
+.flash.err{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 35%,transparent)}
+.notice{color:var(--muted-foreground)}
 
-/* messages */
-.flash{display:flex;gap:10px;align-items:center;padding:12px 16px;border-radius:16px;margin-bottom:20px;font-size:13.5px;font-weight:500;border:1px solid var(--line);background:var(--surface)}
-.flash.ok{color:var(--ok)}.flash.err{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
-.notice{padding:12px 16px;border-radius:16px;color:var(--muted);font-size:13px;margin-bottom:20px;border:1px solid var(--line);background:var(--subtle)}
-
-.reveal{word-break:break-all;white-space:pre-wrap;background:var(--subtle);border:1px dashed var(--line-strong);border-radius:10px;padding:6px 8px}
-.masked{color:var(--muted);letter-spacing:2px;margin-right:8px}
-.muted{color:var(--muted)}.nowrap{white-space:nowrap}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-}
+.reveal{word-break:break-all;white-space:pre-wrap;background:var(--muted);border-radius:6px;padding:6px 8px}
+.masked{color:var(--muted-foreground);letter-spacing:2px;margin-right:8px}
+.muted{color:var(--muted-foreground)}.nowrap{white-space:nowrap}
+.danger-text{color:var(--destructive)}
 `;
 
-const icons = {
-  projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>,
-  servers: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>,
-  audit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>,
-};
+const svg = (d: Child) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{d}</svg>;
 
-const logoutIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>;
+const icons = {
+  projects: svg(<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
+  servers: svg(<><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /><path d="M6 6h.01M6 18h.01" /></>),
+  audit: svg(<><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8M16 13h-2" /></>),
+};
+const logo = svg(<path d="m12 2 9 5v10l-9 5-9-5V7z M12 22V12 M21 7l-9 5-9-5" />);
+const logoutIcon = svg(<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />);
+const chevron = <svg class="sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>;
+const closeIcon = svg(<path d="M18 6 6 18M6 6l12 12" />);
+const checkIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>);
+const alertIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></>);
+const infoIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>);
 
 export type Nav = keyof typeof icons;
 
 /** refresh: a URL to reload every 5 s (used while deploys run), without one-off ?ok=/?err= messages. */
-export function Layout(props: { title: string; user: string; children: Child; refresh?: string | false; nav?: Nav }) {
+export function Layout(props: { title: string; user: string; children: Child; refresh?: string | false; nav?: Nav; crumbs?: [string, string][] }) {
   const nav = props.nav ?? "projects";
-  const item = (key: Nav, href: string, label: string) => <Tab href={href} selected={nav === key}>{icons[key]}{label}</Tab>;
+  const item = (key: Nav, href: string, label: string) => (
+    <a class="sb-item" href={href} aria-current={nav === key ? "page" : undefined}>{icons[key]}<span>{label}</span></a>
+  );
   return (
     <html lang="en">
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#eef1f8" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#070a14" media="(prefers-color-scheme: dark)" />
-        {/* Without JavaScript the browser reloads the page; with it, the panel swaps in the update in place. */}
+        {/* With JavaScript the page reloads only when no dialog is open and nothing is being typed. */}
         {props.refresh && <noscript><meta http-equiv="refresh" content={`5;url=${props.refresh}`} /></noscript>}
         {props.refresh && <meta name="ops-refresh" content={`5;url=${props.refresh}`} />}
         <title>{props.title} · Ops</title>
         <style dangerouslySetInnerHTML={{ __html: css }} />
-        <link rel="stylesheet" href={GLASS_CSS} />
-        <script type="module" src={GLASS_JS} blocking="render"></script>
+        {props.refresh && <script src={OPS_JS} defer></script>}
       </head>
       <body>
-        <div class="backdrop" aria-hidden="true"></div>
-        <div class="backdrop-grid" aria-hidden="true"></div>
         <div class="shell">
-          <aside class="side">
-            <a href="/" class="brand"><i>◆</i><span>Ops<small>Deploy control</small></span></a>
-            <div class="nav-label">Manage</div>
-            <nav class="nav" role="tablist" aria-label="Sections" aria-orientation="vertical" data-glass-tabs="">
-              {item("projects", "/", "Projects")}
-              {item("servers", "/servers", "Servers")}
-              {item("audit", "/audit", "Audit log")}
-            </nav>
-            <div class="theme-switch" data-theme-switch="" aria-label="Theme"></div>
-            <div class="me">
-              <span class="avatar" aria-hidden="true">{props.user.slice(0, 1)}</span>
-              <span class="who"><b>{props.user}</b><small>Signed in</small></span>
-              <form method="post" action="/logout"><button class="icon" title="Log out" aria-label="Log out">{logoutIcon}</button></form>
+          <aside class="sidebar">
+            <div class="sb-head">
+              <a href="/" class="brand"><span class="logo">{logo}</span><span class="brand-text"><b>Ops</b><small>Deploy control</small></span></a>
+            </div>
+            <div class="sb-group">
+              <div class="sb-label">Platform</div>
+              <nav class="sb-menu" aria-label="Sections">
+                {item("projects", "/", "Projects")}
+                {item("servers", "/servers", "Servers")}
+                {item("audit", "/audit", "Audit log")}
+              </nav>
+            </div>
+            <div class="sb-foot">
+              <div class="user">
+                <span class="avatar" aria-hidden="true">{props.user.slice(0, 1)}</span>
+                <span class="who"><b>{props.user}</b><small>GitHub</small></span>
+                <form method="post" action="/logout"><button class="ghost icon" title="Log out" aria-label="Log out">{logoutIcon}</button></form>
+              </div>
             </div>
           </aside>
-          <main>{props.children}</main>
+          <div class="inset">
+            <header class="topbar">
+              <nav class="crumbs" aria-label="Breadcrumb">
+                {(props.crumbs ?? []).map(([label, href]) => <><a href={href}>{label}</a>{chevron}</>)}
+                <span aria-current="page">{props.title}</span>
+              </nav>
+            </header>
+            <main>{props.children}</main>
+          </div>
         </div>
       </body>
     </html>
   );
 }
 
-/**
- * One option of a GlassTabs-style bar (the sidebar nav, the environment tabs): a link with role="tab".
- * The selected one holds the flat highlight that the library's GlassLens rests on and slides from.
- */
+/** One tab of a link-based tab list (environments). */
 export function Tab(props: { href: string; selected: boolean; children: Child }) {
-  return (
-    <a href={props.href} role="tab" aria-selected={props.selected ? "true" : "false"} aria-current={props.selected ? "page" : undefined}>
-      {props.selected && <i data-glass-highlight="" aria-hidden="true"></i>}
-      <span>{props.children}</span>
-    </a>
-  );
+  return <a href={props.href} role="tab" aria-selected={props.selected ? "true" : "false"} aria-current={props.selected ? "page" : undefined}>{props.children}</a>;
 }
 
-/** Related secondary actions sharing one body of glass (GlassButtonGroup). Items are plain links. */
+/** Related secondary actions as one joined row of outline buttons. */
 export function Group(props: { label: string; items: [Child, string, boolean?][] }) {
   return (
-    <div class="group" role="group" aria-label={props.label}>
-      {props.items.map(([label, href, external], i) => (
-        <>
-          {i > 0 && <span class="sep" aria-hidden="true"></span>}
-          <a class="item" href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{label}</a>
-        </>
+    <div class="btn-group" role="group" aria-label={props.label}>
+      {props.items.map(([label, href, external]) => (
+        <a class="btn" href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{label}</a>
       ))}
     </div>
   );
 }
 
-/** Page title block: breadcrumbs, title, subtitle, and actions on the right. */
-export function PageHead(props: { title: Child; sub?: Child; crumbs?: [string, string][]; children?: Child }) {
+/** Page title block: title, description, and actions on the right. Breadcrumbs live in the top bar. */
+export function PageHead(props: { title: Child; sub?: Child; children?: Child }) {
   return (
-    <>
-      {props.crumbs && props.crumbs.length > 0 && (
-        <div class="crumbs">
-          {props.crumbs.map(([label, href]) => <><a href={href}>{label}</a><span>/</span></>)}
-        </div>
-      )}
-      <div class="head">
-        <div>
-          <h1>{props.title}</h1>
-          {props.sub && <p class="sub">{props.sub}</p>}
-        </div>
-        {props.children && <div class="actions">{props.children}</div>}
+    <div class="head">
+      <div>
+        <h1>{props.title}</h1>
+        {props.sub && <p class="sub">{props.sub}</p>}
       </div>
-    </>
+      {props.children && <div class="actions">{props.children}</div>}
+    </div>
   );
 }
 
 /** A card with a title row (and optional actions on the right). */
-export function Card(props: { title?: Child; sub?: Child; actions?: Child; children?: Child; flush?: boolean; id?: string }) {
+export function Card(props: { title?: Child; sub?: Child; actions?: Child; children?: Child; flush?: boolean; id?: string; foot?: Child }) {
   return (
     <section class="card" id={props.id}>
       {props.title && (
@@ -360,28 +311,26 @@ export function Card(props: { title?: Child; sub?: Child; actions?: Child; child
         </div>
       )}
       {props.flush ? props.children : <div class="card-body">{props.children}</div>}
+      {props.foot && <div class="card-foot">{props.foot}</div>}
     </section>
   );
 }
 
-const closeIcon = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>;
-
 /**
- * A pop-over form panel. Open it with a link to `#${id}`; it closes with the ✕, the scrim, or Cancel.
+ * A dialog holding one form. Open it with a link to `#${id}`; it closes with ✕, the overlay, or Cancel.
  * `action` posts the form; `submit` labels the primary button.
  */
-export function Sheet(props: { id: string; title: Child; sub?: Child; action: string; submit: string; wide?: boolean; children: Child }) {
+export function Sheet(props: { id: string; title: Child; sub?: Child; action: string; submit: string; wide?: boolean; destructive?: boolean; children?: Child }) {
   return (
-    <div class="sheet" id={props.id} role="dialog" aria-modal="true" aria-labelledby={`${props.id}-title`}>
-      <a class="sheet-scrim" href="#" aria-label="Close" tabindex={-1}></a>
-      <section class={`card${props.wide ? " wide" : ""}`}>
-        <div class="card-head">
-          <div><h2 id={`${props.id}-title`}>{props.title}</h2>{props.sub && <p class="sub">{props.sub}</p>}</div>
-          <a class="btn icon" href="#" aria-label="Close">{closeIcon}</a>
-        </div>
+    <div class="dialog" id={props.id} role="dialog" aria-modal="true" aria-labelledby={`${props.id}-title`}>
+      <a class="dialog-overlay" href="#" aria-label="Close" tabindex={-1}></a>
+      <section class={`dialog-content${props.wide ? " wide" : ""}`}>
+        <h2 id={`${props.id}-title`}>{props.title}</h2>
+        {props.sub && <p class="sub">{props.sub}</p>}
+        <a class="btn ghost icon dialog-close" href="#" aria-label="Close">{closeIcon}</a>
         <form method="post" action={props.action}>
-          <div class="card-body">{props.children}</div>
-          <div class="card-foot"><a class="btn" href="#">Cancel</a><button class="primary">{props.submit}</button></div>
+          {props.children && <div class="dialog-body">{props.children}</div>}
+          <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button class={props.destructive ? "destructive" : "primary"}>{props.submit}</button></div>
         </form>
       </section>
     </div>
@@ -393,7 +342,7 @@ export function Empty(props: { title: Child; children?: Child; cta?: [string, st
   return <div class="empty"><b>{props.title}</b>{props.children}{props.cta && <div><a class="btn primary" href={props.cta[1]}>{props.cta[0]}</a></div>}</div>;
 }
 
-/** A row of glass overview tiles. tone colours the tile's glow. */
+/** A row of stat cards. tone "bad" colours the number. */
 export function Stats(props: { items: { label: Child; value: Child; tone?: "ok" | "bad" | "run" | "violet" }[] }) {
   return (
     <div class="stats">
@@ -405,10 +354,14 @@ export function Stats(props: { items: { label: Child; value: Child; tone?: "ok" 
 export function Flash(props: { ok?: string; err?: string }) {
   return (
     <>
-      {props.ok && <div class="flash ok" role="status">✓ {props.ok}</div>}
-      {props.err && <div class="flash err" role="alert">! {props.err}</div>}
+      {props.ok && <div class="flash ok" role="status">{checkIcon}<span>{props.ok}</span></div>}
+      {props.err && <div class="flash err" role="alert">{alertIcon}<span>{props.err}</span></div>}
     </>
   );
+}
+
+export function Notice(props: { children: Child }) {
+  return <div class="notice">{infoIcon}<span>{props.children}</span></div>;
 }
 
 export const when = (d: Date) => new Date(d).toISOString().replace("T", " ").slice(0, 16) + " UTC";

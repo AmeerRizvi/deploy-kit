@@ -7,7 +7,7 @@ import { UserError, type App, type Store } from "../store";
 import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
 import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
-import { back, Card, Empty, Flash, Group, guard as guardWith, Layout, PageHead, Sheet, Stats, Tab, when } from "./layout";
+import { back, Card, Empty, Flash, Group, guard as guardWith, Layout, Notice, PageHead, Sheet, Stats, Tab, when } from "./layout";
 import { deploymentUi } from "./deployment-ui";
 import { appStats, groupProjects, projectPath, ProjectApps } from "./projects";
 
@@ -56,19 +56,19 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     return c.html(
       <Layout title="Projects" user={c.get("user")} refresh={anyActive && "/"}>
         <PageHead title="Projects" sub={<>Every repository, its apps, and what's live.{anyActive && " Refreshing while deploys run…"}</>}>
-          {projects.length > 0 && <a class="btn primary" href="#add-app">+ Add app</a>}
+          {projects.length > 0 && <a class="btn primary" href="#add-app">Add app</a>}
         </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
         {rows.length > 0 && <Stats items={[
           { label: "Projects", value: projects.length, tone: "violet" },
           ...appStats(rows),
         ]} />}
-        {!deploys.enabled && <div class="notice">Deploy buttons are off until the GitHub App is configured. Deploys still run from GitHub.</div>}
-        {projects.length === 0 && <div class="card"><Empty title="No projects yet" cta={["+ Add your first app", "#add-app"]}>A project appears when you add an app from its GitHub repository.</Empty></div>}
+        {!deploys.enabled && <Notice>Deploy buttons are off until the GitHub App is configured. Deploys still run from GitHub.</Notice>}
+        {projects.length === 0 && <div class="card"><Empty title="No projects yet" cta={["Add your first app", "#add-app"]}>A project appears when you add an app from its GitHub repository.</Empty></div>}
         {projects.map(project => (
           <Card
             flush
-            title={<><a href={projectPath(project.repo)} style="color:inherit">{project.name}</a> <span class="pill">{project.apps.length} {project.apps.length === 1 ? 'app' : 'apps'}</span></>}
+            title={<><a href={projectPath(project.repo)}>{project.name}</a> <span class="pill secondary">{project.apps.length} {project.apps.length === 1 ? 'app' : 'apps'}</span></>}
             sub={<span class="mono">{project.repo}</span>}
             actions={<a class="btn sm" href={projectPath(project.repo)}>Open project</a>}
           >
@@ -87,10 +87,10 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     if (!project) return c.notFound();
     const path = projectPath(project.repo);
     const active = project.apps.some(a => a.last && isActive(a.last.status));
-    return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path}>
-      <PageHead title={project.name} sub={<span class="mono">{project.repo}</span>} crumbs={[["Projects", "/"]]}>
+    return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path} crumbs={[["Projects", "/"]]}>
+      <PageHead title={project.name} sub={<span class="mono">{project.repo}</span>}>
         <a class="btn" href={`https://github.com/${project.repo}/actions`} target="_blank" rel="noopener noreferrer">GitHub Actions ↗</a>
-        <a class="btn primary" href="#add-app">+ Add app</a>
+        <a class="btn primary" href="#add-app">Add app</a>
       </PageHead>
       <Stats items={appStats(project.apps)} />
       <Card flush title="Apps" sub="Each app has its own deploys and environment variables.">
@@ -134,11 +134,10 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
 
     return c.html(
       // Never auto-refresh a page showing a revealed value.
-      <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)}>
+      <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)} crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}>
         <PageHead
           title={app.name}
           sub={<><span class="mono">{app.repo}</span> · {settings.kind === "static" ? "Static site" : "Container"}</>}
-          crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}
         >
           <Group label="App" items={[
             ["Deployment settings", `${base}/deployment`],
@@ -152,19 +151,19 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
         <div class="section-title">
           <h2>Environment variables</h2>
           <div class="actions">
-            <div class="tabs" role="tablist" aria-label="Environments" data-glass-tabs="">
+            <div class="tabs" role="tablist" aria-label="Environments">
               {envs.map((e) => <Tab href={`${base}?env=${e.name}`} selected={e.name === current?.name}>{e.name}</Tab>)}
             </div>
-            <a class="btn sm" href="#add-env">+ Environment</a>
+            <a class="btn sm" href="#add-env">New environment</a>
           </div>
         </div>
 
         {current && (
           <>
-            <Card flush title={<>Variables in {current.name} <span class="pill">{secrets.length}</span></>} sub="Encrypted at rest. Every reveal is recorded in the audit log."
-              actions={secrets.length > 0 && <><a class="btn sm" href="#import-env">Import .env</a><a class="btn sm primary" href="#set-var">+ Add variable</a></>}>
+            <Card flush title={<>Variables in {current.name} <span class="pill secondary">{secrets.length}</span></>} sub="Encrypted at rest. Every reveal is recorded in the audit log."
+              actions={secrets.length > 0 && <><a class="btn sm" href="#import-env">Import .env</a><a class="btn sm primary" href="#set-var">Add variable</a></>}>
               {secrets.length === 0 ? (
-                <Empty title={`No variables in ${current.name} yet`} cta={["+ Add variable", "#set-var"]}>Add them one at a time, or <a href="#import-env">paste a .env file</a>.</Empty>
+                <Empty title={`No variables in ${current.name} yet`} cta={["Add variable", "#set-var"]}>Add them one at a time, or <a href="#import-env">paste a .env file</a>.</Empty>
               ) : (
                 <div class="table-scroll"><table>
                   <thead><tr><th>Key</th><th>Value</th><th>Version</th><th>Last change</th><th class="right"></th></tr></thead>
@@ -177,16 +176,16 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
                             <div class="reveal mono">{revealed.value}</div>
                           ) : (
                             <form method="post" action={`${base}/envs/${current.name}/secrets/${s.key}/reveal`} class="inline">
-                              <span class="masked mono">••••••••</span><button class="link">Reveal</button>
+                              <span class="masked mono">••••••••</span><button class="ghost sm">Reveal</button>
                             </form>
                           )}
                         </td>
                         <td class="muted">v{s.version}</td>
-                        <td class="muted nowrap">{s.updatedBy}<div style="font-size:12px">{when(s.updatedAt)}</div></td>
+                        <td class="muted nowrap">{s.updatedBy}<div class="muted">{when(s.updatedAt)}</div></td>
                         <td class="right nowrap">
-                          <a href={`${base}?env=${current.name}&edit=${s.key}#set-var`} style="margin-right:14px">Edit</a>
+                          <a class="btn ghost sm" href={`${base}?env=${current.name}&edit=${s.key}#set-var`}>Edit</a>
                           <form method="post" action={`${base}/envs/${current.name}/secrets/${s.key}/delete`} class="inline">
-                            <button class="danger">Delete</button>
+                            <button class="ghost sm danger-text">Delete</button>
                           </form>
                         </td>
                       </tr>
@@ -206,7 +205,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
                     Use the exact subject from GitHub; <code>*</code> matches anything. Deploy job: <code>repo:{app.repo}:environment:production</code> · Build job on main: <code>repo:{app.repo}:ref:refs/heads/main</code>
                   </p>
                 </div>
-                <button>Save access</button>
+                <button class="primary">Save access</button>
               </form>
             </Card>
 
@@ -289,7 +288,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
       <Layout title="Audit" user={c.get("user")} nav="audit">
         <PageHead title="Audit log" sub="Every login, read, reveal and change. Values are never recorded.">
           {before && <a class="btn sm" href="/audit">Newest</a>}
-          {older && <a class="btn sm" href={older}>Older →</a>}
+          {older && <a class="btn sm" href={older}>Older</a>}
         </PageHead>
         <div class="card">
           <div class="table-scroll"><table>
@@ -307,8 +306,9 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
             </tbody>
           </table></div>
           {rows.length === 0 && <div class="empty">No entries{before ? " older than this" : " yet"}.</div>}
+          {older && <div class="card-foot"><a class="btn sm" href={older}>Older entries</a></div>}
         </div>
-        {older && <div class="actions" style="justify-content:flex-end"><a class="btn sm" href={older}>Older entries →</a></div>}
+        
       </Layout>,
     );
   });

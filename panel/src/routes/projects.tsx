@@ -36,7 +36,7 @@ export function ProjectApps(props: { rows: DashboardRow[]; apps: {id:string;envs
           <a href={`/apps/${a.name}`} class="nowrap"><b>{a.name}</b></a>
           <div class="muted nowrap">{a.kind === 'static' ? 'Static site' : 'Container'} · {a.workflow ? <a class="mono muted" href={`https://github.com/${a.repo}/actions/workflows/${a.workflow}`} target="_blank" rel="noopener noreferrer">{a.workflow}</a> : 'no workflow'}</div>
         </td>
-        <td>{a.serverName ? <span class="nowrap">{a.serverName} <span class="pill">{a.arch}</span></span> : <span class="muted">—</span>}</td>
+        <td>{a.serverName ? <span class="nowrap">{a.serverName} <span class="pill secondary">{a.arch}</span></span> : <span class="muted">—</span>}</td>
         <td class="nowrap">{a.live ? <><span class="mono">{deployedVersion(a.live)?.slice(0,7) ?? 'previous'}</span> <span class="muted">{ago(a.live.updatedAt)}</span></> : <span class="muted">—</span>}</td>
         <td><StatusPill d={a.last}/></td>
         <td class="nowrap">{(e?.envs ?? []).map(n => <a class="pill" href={`/apps/${a.name}?env=${n}`}>{n}</a>)}<span class="muted">{e?.secretCount ?? 0}</span></td>

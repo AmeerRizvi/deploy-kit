@@ -1,6 +1,6 @@
 import { Hono } from "hono";
+import { assetRoutes } from "./assets";
 import { secureHeaders } from "hono/secure-headers";
-import { clientRoutes } from "./client-bundle";
 import { authRoutes } from "./auth";
 import type { Config } from "./config";
 import { DeployStore } from "./deploy-store";
@@ -24,14 +24,12 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
     secureHeaders({
       contentSecurityPolicy: {
         defaultSrc: ["'none'"],
-        // Only the panel's own bundle (/assets/glass.js): no inline scripts, no eval, nothing from other sites.
+        // Only the panel's own auto-refresh script (/assets/ops.js): no inline scripts, no eval.
         scriptSrc: ["'self'"],
-        // 'self' adds only the panel's own /assets/glass.css (inline styles were already allowed).
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        // Liquid Glass paints inline SVG icons into its canvas as data: images.
-        imgSrc: ["'self'", "data:"],
-        // In-page navigation fetches the panel's own pages; every other origin stays blocked.
-        connectSrc: ["'self'"],
+        // One inline <style> per page.
+        styleSrc: ["'unsafe-inline'"],
+        imgSrc: ["'self'"],
+        connectSrc: ["'none'"],
         formAction: ["'self'", "https://github.com"],
         frameAncestors: ["'none'"],
         baseUri: ["'none'"],
@@ -42,7 +40,7 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
     }),
   );
 
-  clientRoutes(app);
+  assetRoutes(app);
 
   app.get("/healthz", async (c) => {
     await store.sql`select 1`;

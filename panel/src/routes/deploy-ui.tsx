@@ -17,9 +17,44 @@ export function ago(d: Date | string): string {
 
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "—");
 
+/** Waiting to start for this long means something is in the way (runner offline, approval, queue). */
+const STUCK_AFTER_MS = 5 * 60_000;
+const WAITING = ["dispatching", "queued", "waiting", "requested", "pending"];
+export const stuck = (d: Deploy | null): boolean =>
+  !!d && WAITING.includes(d.status) && Date.now() - new Date(d.createdAt).getTime() > STUCK_AFTER_MS;
+
+/** A stuck deploy: what is probably in the way, and where to look. Nothing is started or cancelled here. */
+export function StuckAlert(props: { d: Deploy; repo: string }) {
+  const { d, repo } = props;
+  return (
+    <div class="flash err" role="alert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>
+      <div>
+        <b>Deploy #{d.id} has been {d.status === "waiting" ? "waiting for approval" : "waiting to start"} for {ago(d.createdAt).replace(" ago", "")}.</b>
+        <ul class="reasons">
+          {d.status === "waiting"
+            ? <li>The production environment needs a reviewer to approve the run in GitHub.</li>
+            : <>
+                <li>The runner for this job is offline. deploy-kit runs on the self-hosted Mac (labels <code>self-hosted, macOS, ARM64</code>); check it's started.</li>
+                <li>The runner is busy with another job: it runs one at a time.</li>
+                <li>Another deploy of this app is still running: deploys of one app wait in line.</li>
+                <li>GitHub Actions is degraded, or the account hit its Actions limit.</li>
+              </>}
+        </ul>
+        <div class="actions">
+          {d.runUrl && <a class="btn sm" href={d.runUrl} target="_blank" rel="noopener noreferrer">Open run (cancel there) ↗</a>}
+          <a class="btn sm" href={`https://github.com/${repo}/settings/actions/runners`} target="_blank" rel="noopener noreferrer">Runners ↗</a>
+          <a class="btn sm" href="https://www.githubstatus.com" target="_blank" rel="noopener noreferrer">GitHub status ↗</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function StatusPill(props: { d: Deploy | null }) {
   const d = props.d;
   if (!d) return <span class="st none">no recorded deploys</span>;
+  if (stuck(d)) return <span class="st stuck" title="Waiting to start for too long. Open the app for likely reasons.">{d.status === "waiting" ? "awaiting approval" : "stuck in queue"} · {ago(d.createdAt).replace(" ago", "")}</span>;
   if (isActive(d.status)) return <span class="st active">{d.status === "dispatching" ? "starting" : d.status.replace("_", " ")}…</span>;
   if (d.status === "completed") return <span class={`st ${d.conclusion ?? "none"}`}>{d.conclusion ?? "done"}</span>;
   return <span class={`st ${d.status}`}>{d.status.replace("_", " ")}</span>;
@@ -33,7 +68,10 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
   const base = `/apps/${app.name}`;
   const ready = enabled && settings.workflow;
   const busy = deploys.some((d) => isActive(d.status));
+  const blocked = deploys.find(stuck);
   return (
+    <>
+    {blocked && <StuckAlert d={blocked} repo={app.repo} />}
     <section class="card">
       <div class="card-head">
         <div>
@@ -88,6 +126,7 @@ export function DeployCard(props: { app: App; settings: AppSettings; deploys: De
         <Sheet id="confirm-rollback" title="Roll back one release?" sub={<>The site switches back to the release before the live one. You can deploy again at any time.</>} action={`${base}/rollback`} submit="Roll back" destructive />
       )}
     </section>
+    </>
   );
 }
 

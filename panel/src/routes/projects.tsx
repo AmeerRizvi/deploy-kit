@@ -2,7 +2,7 @@
 import type { DashboardRow } from '../deploy-store';
 import { deployedVersion } from '../deploy-store';
 import { isActive } from '../deploys';
-import { ago, StatusPill } from './deploy-ui';
+import { ago, StatusPill, stuck } from './deploy-ui';
 export const projectPath = (repo: string) => `/projects/${repo.toLowerCase()}`;
 export function groupProjects(rows: DashboardRow[]) {
   const projects = new Map<string, { repo: string; name: string; apps: DashboardRow[] }>();
@@ -17,12 +17,12 @@ const FAILED = ['failure', 'dispatch_failed', 'lost', 'cancelled', 'timed_out', 
 const failed = (d: DashboardRow['last']) => !!d && !isActive(d.status) && FAILED.includes(d.status === 'completed' ? d.conclusion ?? '' : d.status);
 /** Overview numbers for a set of apps: how many, how many are live, deploying, or failed last time. */
 export function appStats(rows: DashboardRow[]) {
-  const bad = rows.filter(r => failed(r.last)).length;
+  const bad = rows.filter(r => failed(r.last) || stuck(r.last)).length;
   return [
     { label: 'Apps', value: rows.length },
     { label: 'Live', value: rows.filter(r => r.live).length, tone: 'ok' as const },
-    { label: 'Deploying', value: rows.filter(r => r.last && isActive(r.last.status)).length, tone: 'run' as const },
-    { label: 'Last deploy failed', value: bad, tone: bad ? 'bad' as const : undefined },
+    { label: 'Deploying', value: rows.filter(r => r.last && isActive(r.last.status) && !stuck(r.last)).length, tone: 'run' as const },
+    { label: 'Needs attention', value: bad, tone: bad ? 'bad' as const : undefined },
   ];
 }
 /** The apps of a project. A row opens its app, where deploys and settings live. */

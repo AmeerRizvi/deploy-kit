@@ -189,12 +189,15 @@ a.pill:hover{background:var(--accent)}
 .st.failure,.st.dispatch_failed,.st.lost,.st.cancelled,.st.timed_out,.st.startup_failure{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 30%,transparent);background:color-mix(in srgb,var(--destructive) 8%,transparent)}
 .st.active{color:var(--run);border-color:color-mix(in srgb,var(--run) 30%,transparent);background:color-mix(in srgb,var(--run) 8%,transparent)}
 .st.none{border-color:transparent;padding:0}
+.st.stuck{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 30%,transparent);background:color-mix(in srgb,var(--destructive) 8%,transparent)}
 
 /* ---------- alerts ---------- */
 .flash,.notice{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;margin-bottom:16px;border-width:1px;border-radius:8px;font-size:14px;background:var(--card)}
 .flash svg,.notice svg{width:16px;height:16px;margin-top:2px}
 .flash.ok svg{color:var(--ok)}
 .flash.err{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 35%,transparent)}
+.flash b{font-weight:600}.flash .actions{margin-top:12px}
+.reasons{margin:8px 0 0;padding-left:18px;color:var(--foreground)}.reasons li{margin:2px 0}
 .notice{color:var(--muted-foreground)}
 
 .reveal{word-break:break-all;white-space:pre-wrap;background:var(--muted);border-radius:6px;padding:6px 8px}
@@ -221,7 +224,9 @@ const infoIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h
 export type Nav = keyof typeof icons;
 
 /** refresh: a URL to reload every 5 s (used while deploys run), without one-off ?ok=/?err= messages. */
-export function Layout(props: { title: string; user: string; children: Child; refresh?: string | false; nav?: Nav; crumbs?: [string, string][] }) {
+/** refreshEvery: seconds between reloads (5 while something runs, slower when it is only stuck). */
+export function Layout(props: { title: string; user: string; children: Child; refresh?: string | false; refreshEvery?: number; nav?: Nav; crumbs?: [string, string][] }) {
+  const every = props.refreshEvery ?? 5;
   const nav = props.nav ?? "projects";
   const item = (key: Nav, href: string, label: string) => (
     <a class="sb-item" href={href} aria-current={nav === key ? "page" : undefined}>{icons[key]}<span>{label}</span></a>
@@ -233,11 +238,12 @@ export function Layout(props: { title: string; user: string; children: Child; re
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         {/* With JavaScript the page reloads only when no dialog is open and nothing is being typed. */}
-        {props.refresh && <noscript><meta http-equiv="refresh" content={`5;url=${props.refresh}`} /></noscript>}
-        {props.refresh && <meta name="ops-refresh" content={`5;url=${props.refresh}`} />}
+        {props.refresh && <noscript><meta http-equiv="refresh" content={`${every};url=${props.refresh}`} /></noscript>}
+        {props.refresh && <meta name="ops-refresh" content={`${every};url=${props.refresh}`} />}
         <title>{props.title} · Ops</title>
         <style dangerouslySetInnerHTML={{ __html: css }} />
-        {props.refresh && <script src={OPS_JS} defer></script>}
+        {/* On every page: the last refresh lands on a page with nothing running, and it restores the scroll. */}
+        <script src={OPS_JS} defer></script>
       </head>
       <body>
         <div class="shell">

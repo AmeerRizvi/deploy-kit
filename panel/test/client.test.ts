@@ -13,7 +13,7 @@ const csp = (r: Response) => Object.fromEntries(
   r.headers.get("content-security-policy")!.split(";").map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k!, v]),
 );
 
-test("pages run no inline scripts, and the CSP allows only the panel's own", async () => {
+test("pages run only the panel's own script, never inline ones", async () => {
   const r = await t.app.request("http://localhost:8080/", { headers: { cookie } });
   const p = csp(r);
   expect(p["default-src"]).toEqual(["'none'"]);
@@ -22,7 +22,8 @@ test("pages run no inline scripts, and the CSP allows only the panel's own", asy
   expect(p["connect-src"]).toEqual(["'none'"]);
   expect(p["frame-ancestors"]).toEqual(["'none'"]);
   const html = await r.text();
-  expect(html).not.toContain("<script"); // nothing running: no deploys, so no auto-refresh
+  expect(html.match(/<script[^>]*>/g)).toEqual(['<script src="/assets/ops.js" defer="">']);
+  expect(html).not.toContain('name="ops-refresh"'); // nothing running, so no auto-refresh
   expect(html).not.toContain('rel="stylesheet"');
 });
 

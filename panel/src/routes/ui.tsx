@@ -6,7 +6,11 @@ import { FormatError, parseDotenv } from "../envfile";
 import { UserError, type App, type Store } from "../store";
 import { type DeployStore } from "../deploy-store";
 import { isActive, type DeployService } from "../deploys";
-import { DeployCard, deployRoutes, SettingsCard } from "./deploy-ui";
+import { DeployCard, deployRoutes, SettingsCard, stuck } from "./deploy-ui";
+import type { Deploy } from "../deploy-store";
+
+/** Reload every 5 s while something runs; every 30 s when everything "running" is stuck waiting to start. */
+const every = (ds: (Deploy | null)[]) => (ds.some((d) => d && isActive(d.status) && !stuck(d)) ? 5 : 30);
 import { back, Card, Empty, Flash, Group, guard as guardWith, Layout, Notice, PageHead, Sheet, Stats, Tab, when } from "./layout";
 import { deploymentUi } from "./deployment-ui";
 import { appStats, groupProjects, projectPath, ProjectApps } from "./projects";
@@ -54,8 +58,8 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     const projects = groupProjects(rows);
     const anyActive = rows.some((r) => r.last && isActive(r.last.status));
     return c.html(
-      <Layout title="Projects" user={c.get("user")} refresh={anyActive && "/"}>
-        <PageHead title="Projects" sub={<>Every repository, its apps, and what's live.{anyActive && " Refreshing while deploys run…"}</>}>
+      <Layout title="Projects" user={c.get("user")} refresh={anyActive && "/"} refreshEvery={every(rows.map((r) => r.last))}>
+        <PageHead title="Projects" sub={<>Every repository, its apps, and what's live.{anyActive && " Updates itself while deploys run."}</>}>
           {projects.length > 0 && <a class="btn primary" href="#add-app">Add app</a>}
         </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
@@ -87,7 +91,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
     if (!project) return c.notFound();
     const path = projectPath(project.repo);
     const active = project.apps.some(a => a.last && isActive(a.last.status));
-    return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path} crumbs={[["Projects", "/"]]}>
+    return c.html(<Layout title={project.name} user={c.get('user')} refresh={active && path} refreshEvery={every(project.apps.map(a => a.last))} crumbs={[["Projects", "/"]]}>
       <PageHead title={project.name} sub={<span class="mono">{project.repo}</span>}>
         <a class="btn" href={`https://github.com/${project.repo}/actions`} target="_blank" rel="noopener noreferrer">GitHub Actions ↗</a>
         <a class="btn primary" href="#add-app">Add app</a>
@@ -134,7 +138,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
 
     return c.html(
       // Never auto-refresh a page showing a revealed value.
-      <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)} crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}>
+      <Layout title={app.name} user={c.get("user")} refresh={anyActive && !revealed && (current ? `${base}?env=${current.name}` : base)} refreshEvery={every(history)} crumbs={[["Projects", "/"], [app.repo.split("/")[1]!, projectPath(app.repo)]]}>
         <PageHead
           title={app.name}
           sub={<><span class="mono">{app.repo}</span> · {settings.kind === "static" ? "Static site" : "Container"}</>}

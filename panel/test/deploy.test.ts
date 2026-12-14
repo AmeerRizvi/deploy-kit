@@ -172,6 +172,24 @@ describe("guard rails", () => {
   });
 });
 
+describe("stuck deploys", () => {
+  test("a run waiting to start for over 5 minutes shows red with likely reasons, and refreshes slowly", async () => {
+    await form("/apps/wabridge-api/deploy");
+    const d = await lastDeploy();
+    await t.store.sql`update deploys set status = 'queued', conclusion = null, created_at = now() - interval '1 hour' where id = ${d.id}`;
+    const page = await (await req("/apps/wabridge-api")).text();
+    expect(page).toContain(`Deploy #${d.id} has been waiting to start`);
+    expect(page).toContain("The runner for this job is offline");
+    expect(page).toContain("/settings/actions/runners");
+    expect(page).toContain('class="st stuck"');
+    expect(page).toContain('content="30;url=');
+    const home = await (await req("/")).text();
+    expect(home).toContain("stuck in queue");
+    expect(home).toContain("Needs attention");
+    await t.store.sql`update deploys set status = 'completed', conclusion = 'cancelled' where id = ${d.id}`;
+  });
+});
+
 describe("without a GitHub App", () => {
   test("deploy buttons are off and explain why", async () => {
     const plain = await setup();

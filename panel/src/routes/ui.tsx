@@ -72,7 +72,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
             sub={<span class="mono">{project.repo}</span>}
             actions={<a class="btn sm" href={projectPath(project.repo)}>Open project</a>}
           >
-            <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
+            <ProjectApps rows={project.apps} apps={apps} />
           </Card>
         ))}
         <AddAppSheet servers={servers} repo={c.req.query("repo")} />
@@ -94,7 +94,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
       </PageHead>
       <Stats items={appStats(project.apps)} />
       <Card flush title="Apps" sub="Each app has its own deploys and environment variables.">
-        <ProjectApps rows={project.apps} apps={apps} enabled={deploys.enabled} />
+        <ProjectApps rows={project.apps} apps={apps} />
       </Card>
       <AddAppSheet servers={servers} repo={project.repo} />
     </Layout>);

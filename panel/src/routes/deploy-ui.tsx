@@ -204,7 +204,7 @@ export function deployRoutes(cfg: Config, store: Store, ds: DeployStore, deploys
     const app = await loadApp(c.req.param("name"));
     const f = await c.req.parseBody();
     const id = await deploys.start(app, "deploy", c.get("user"), { ref: String(f.ref ?? "") });
-    return c.redirect(back(c.req.query("from") === "home" ? "/" : `/apps/${app.name}`, "ok", `Deploy #${id} started for ${app.name}.`));
+    return c.redirect(back(`/apps/${app.name}`, "ok", `Deploy #${id} started for ${app.name}.`));
   }, safe));
 
   r.post("/apps/:name/redeploy/:id", guard(appBack, async (c) => {

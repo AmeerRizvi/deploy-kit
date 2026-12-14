@@ -112,6 +112,12 @@ tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:color-mix(in srgb,var(--muted) 50%,transparent)}
 td .muted{font-size:13px}
 .right{text-align:right}
+/* a row that opens its app: the name link covers the row; other links stay on top */
+tr.row-link{position:relative;cursor:pointer}
+tr.row-link a.stretch::after{content:"";position:absolute;inset:0}
+tr.row-link a:not(.stretch){position:relative;z-index:1}
+tr.row-link a.stretch:hover b{text-decoration:underline}
+.chev{width:16px;height:16px;vertical-align:middle}
 
 /* ---------- buttons ---------- */
 .btn,button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;flex-shrink:0;

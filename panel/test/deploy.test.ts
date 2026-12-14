@@ -37,7 +37,8 @@ describe("servers and app setup", () => {
     expect(home).toContain("contabo-1");
     expect(home).toContain("amd64");
     expect(home).toContain("no recorded deploys");
-    expect(home).toContain(`action="/apps/wabridge-api/deploy?from=home"`);
+    expect(home).toContain(`href="/apps/wabridge-api"`); // a row opens the app
+    expect(home).not.toContain(`action="/apps/wabridge-api/deploy`); // deploying happens on the app page
     expect(await (await req("/servers")).text()).toContain("wabridge-api");
   });
 

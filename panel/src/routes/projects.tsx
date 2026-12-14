@@ -25,24 +25,23 @@ export function appStats(rows: DashboardRow[]) {
     { label: 'Last deploy failed', value: bad, tone: bad ? 'bad' as const : undefined },
   ];
 }
-export function ProjectApps(props: { rows: DashboardRow[]; apps: {id:string;envs:string[];secretCount:number}[]; enabled:boolean }) {
+/** The apps of a project. A row opens its app, where deploys and settings live. */
+export function ProjectApps(props: { rows: DashboardRow[]; apps: {id:string;envs:string[];secretCount:number}[] }) {
   const envs = new Map(props.apps.map(a => [a.id,a]));
   return <div class="table-scroll"><table style="min-width:680px">
-    <thead><tr><th>App</th><th>Server</th><th>Live</th><th>Last deploy</th><th>Variables</th><th class="right"></th></tr></thead>
+    <thead><tr><th>App</th><th>Server</th><th>Live</th><th>Last deploy</th><th>Variables</th><th></th></tr></thead>
     <tbody>{props.rows.map(a => {
       const e = envs.get(a.id);
-      return <tr>
+      return <tr class="row-link">
         <td>
-          <a href={`/apps/${a.name}`} class="nowrap"><b>{a.name}</b></a>
+          <a href={`/apps/${a.name}`} class="nowrap stretch"><b>{a.name}</b></a>
           <div class="muted nowrap">{a.kind === 'static' ? 'Static site' : 'Container'} · {a.workflow ? <a class="mono muted" href={`https://github.com/${a.repo}/actions/workflows/${a.workflow}`} target="_blank" rel="noopener noreferrer">{a.workflow}</a> : 'no workflow'}</div>
         </td>
         <td>{a.serverName ? <span class="nowrap">{a.serverName} <span class="pill secondary">{a.arch}</span></span> : <span class="muted">—</span>}</td>
         <td class="nowrap">{a.live ? <><span class="mono">{deployedVersion(a.live)?.slice(0,7) ?? 'previous'}</span> <span class="muted">{ago(a.live.updatedAt)}</span></> : <span class="muted">—</span>}</td>
         <td><StatusPill d={a.last}/></td>
         <td class="nowrap">{(e?.envs ?? []).map(n => <a class="pill" href={`/apps/${a.name}?env=${n}`}>{n}</a>)}<span class="muted">{e?.secretCount ?? 0}</span></td>
-        <td class="right">{props.enabled && a.workflow
-          ? <form method="post" action={`/apps/${a.name}/deploy?from=home`} class="inline"><button class="primary sm" disabled={!!a.last && isActive(a.last.status)}>Deploy</button></form>
-          : <a class="btn sm" href={`/apps/${a.name}`}>Open</a>}</td>
+        <td class="right muted" aria-hidden="true"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></td>
       </tr>;
     })}</tbody>
   </table></div>;

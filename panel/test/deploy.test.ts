@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
 import { fakeGithubApi } from "./fake-github";
 import { setup } from "./helpers";
 
-const WEBHOOK_SECRET = "whsec-test-0123456789";
 let t: Awaited<ReturnType<typeof setup>>;
 let gh: ReturnType<typeof fakeGithubApi>;
 let cookie = "";
@@ -20,7 +18,6 @@ beforeAll(async () => {
   t = await setup({
     githubApp: { appId: gh.appId, privateKeyPem: gh.privateKeyPem, apiUrl: "https://api.github.test" },
     githubFetch: gh.fetchImpl,
-    webhookSecret: WEBHOOK_SECRET,
   });
   const r = await t.app.request("http://localhost:8080/auth/dev");
   cookie = (r.headers.get("set-cookie") ?? "").split(";")[0]!;
@@ -174,31 +171,6 @@ describe("guard rails", () => {
   });
 });
 
-describe("webhooks", () => {
-  const send = (body: string, sig: string, event = "workflow_run") =>
-    t.app.request("http://localhost:8080/webhooks/github", {
-      method: "POST", body, headers: { "x-hub-signature-256": sig, "x-github-event": event },
-    });
-  const sign = (b: string) => "sha256=" + createHmac("sha256", WEBHOOK_SECRET).update(b).digest("hex");
-
-  test("a signed workflow_run event updates the deploy", async () => {
-    await form("/apps/wabridge-api/deploy");
-    const d = await lastDeploy();
-    const run = { ...gh.runs.find((r) => r.id === Number(d.run_id))!, status: "completed", conclusion: "success" };
-    const body = JSON.stringify({ action: "completed", workflow_run: run });
-    expect((await send(body, sign(body))).status).toBe(200);
-    expect((await lastDeploy()).conclusion).toBe("success");
-  });
-
-  test("bad signatures are rejected and change nothing", async () => {
-    const d = await lastDeploy();
-    const body = JSON.stringify({ workflow_run: { id: Number(d.run_id), status: "completed", conclusion: "failure" } });
-    expect((await send(body, "sha256=" + "0".repeat(64))).status).toBe(401);
-    expect((await send(body, "")).status).toBe(401);
-    expect((await lastDeploy()).conclusion).toBe("success");
-  });
-});
-
 describe("without a GitHub App", () => {
   test("deploy buttons are off and explain why", async () => {
     const plain = await setup();
@@ -209,7 +181,6 @@ describe("without a GitHub App", () => {
     expect(await (await plain.app.request("http://localhost:8080/apps/a", { headers: { cookie: ck } })).text()).toContain("Deploy buttons are off");
     const d = await plain.app.request("http://localhost:8080/apps/a/deploy", { method: "POST", headers: h, body: "" });
     expect(decodeURIComponent(d.headers.get("location") ?? "")).toContain("need the GitHub App");
-    expect((await plain.app.request("http://localhost:8080/webhooks/github", { method: "POST", body: "{}" })).status).toBe(404);
     await plain.teardown();
   });
 });

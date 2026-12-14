@@ -140,11 +140,6 @@ export class DeployStore {
       where id = ${id}`;
   }
 
-  async findByRunId(runId: number): Promise<Deploy | null> {
-    const [r] = await this.sql.unsafe(`select ${DEPLOY_COLS} from deploys d join apps a on a.id = d.app_id where d.run_id = $1`, [runId]);
-    return r ? toDeploy(r) : null;
-  }
-
   /** Run ids already claimed, so two quick deploys of one app don't grab the same run. */
   async claimedRunIds(appId: string): Promise<Set<number>> {
     const rows = await this.sql`select run_id from deploys where app_id = ${appId} and run_id is not null order by id desc limit 50`;

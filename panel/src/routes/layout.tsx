@@ -88,7 +88,6 @@ h2{font-size:16px;line-height:1.3;font-weight:600}
 .card-head+.card-body{padding-top:0}
 .card-body{padding:20px 24px}
 .card-foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px;border-top-width:1px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:860px){.grid2{grid-template-columns:1fr}}
 
 /* stat cards (dashboard row) */
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-bottom:24px}
@@ -343,7 +342,7 @@ export function Empty(props: { title: Child; children?: Child; cta?: [string, st
 }
 
 /** A row of stat cards. tone "bad" colours the number. */
-export function Stats(props: { items: { label: Child; value: Child; tone?: "ok" | "bad" | "run" | "violet" }[] }) {
+export function Stats(props: { items: { label: Child; value: Child; tone?: "ok" | "bad" | "run" }[] }) {
   return (
     <div class="stats">
       {props.items.map((s) => <div class={`stat ${s.tone ?? ""}`}><span>{s.label}</span><b>{s.value}</b></div>)}

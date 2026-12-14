@@ -69,14 +69,14 @@ One App, installed on every account/org that owns a repo you deploy.
 
 1. GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App**.
    - Name: e.g. `ameer-deploy-panel`. Homepage: your `PANEL_URL`.
-   - Webhook: **untick Active** (the panel polls). Or, if you expose `/webhooks/github`, set that URL and a secret.
+   - Webhook: **untick Active**. The panel polls GitHub for run status.
    - Repository permissions: **Actions: Read and write**, **Metadata: Read-only**. Nothing else.
    - Where can it be installed: **Any account** (needed for your orgs).
 2. Create it, note the **App ID**, then **Generate a private key** and save it next to `compose.yml` as `github-app.pem` (chmod 600).
 3. **Install App** on each owner: AmeerRizvi, joyboy-ae, digidoy-fr, nauticalflows, hala-saudi-internal, wasphere. "Only select repositories" is fine.
 4. In `panel.env`: `GITHUB_APP_ID=<id>` and `GITHUB_APP_PRIVATE_KEY_FILE=/run/secrets/github_app_key`. Start with the `compose.github.yml` override above.
 
-Each app's workflow needs `workflow_dispatch` with these inputs, as in `examples/wabridge/`:
+Each app's workflow needs `workflow_dispatch` (see the caller in the top-level README):
 container apps take `tag` (redeploy a version), static sites take `rollback` (boolean).
 
 **Try it without GitHub:** `bun test/harness.ts` starts a demo on http://localhost:8090 with sample
@@ -92,7 +92,7 @@ apps and a fake GitHub whose runs finish by themselves (branch `fail` fails).
 
 ## API
 
-`POST /api/v1/env` with `Authorization: Bearer <GitHub OIDC token>` and body `{"app","env","format":"raw|shell|json"}`. Used by `actions/panel-env`.
+`POST /api/v1/deployment` with `Authorization: Bearer <GitHub OIDC token>` and body `{"app","phase":"build|deploy","configHash"}`. Used by `actions/ops-config`.
 
 ## Tests
 

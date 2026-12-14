@@ -23,7 +23,6 @@ export type Config = {
   devLogin: boolean; // local-only shortcut, refused unless publicUrl is localhost
   port: number;
   githubApp: { appId: string; privateKeyPem: string; apiUrl?: string } | null; // null = deploy buttons off
-  webhookSecret?: string;
 };
 
 export function loadConfig(): Config {
@@ -43,7 +42,6 @@ export function loadConfig(): Config {
     devLogin,
     port: Number(process.env.PORT ?? 8080),
     githubApp: loadGithubApp(),
-    webhookSecret: process.env.GITHUB_WEBHOOK_SECRET || undefined,
   };
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { decryptValue, encryptValue, newDataKey, unwrapDataKey } from "../src/crypto";
-import { FormatError, parseDotenv, toRaw, toShell } from "../src/envfile";
+import { FormatError, parseDotenv } from "../src/envfile";
 import { subjectMatches } from "../src/oidc";
 import { fakeGithub } from "./helpers";
 
@@ -70,17 +70,6 @@ describe("env files", () => {
   test("rejects junk lines and unclosed quotes", () => {
     expect(() => parseDotenv("not a pair")).toThrow(FormatError);
     expect(() => parseDotenv('A="open')).toThrow(FormatError);
-  });
-
-  test("raw format is literal and refuses multi-line values", () => {
-    expect(toRaw({ A: "x=$y 'z'", B: "" })).toBe("A=x=$y 'z'\nB=\n");
-    expect(() => toRaw({ K: "a\nb" })).toThrow(FormatError);
-  });
-
-  test("shell format survives a real bash eval", async () => {
-    const env = { A: "it's $HOME `x` \"q\"", B: "line1\nline2" };
-    const p = Bun.spawn(["bash", "-c", `${toShell(env)} printf '%s|%s' "$A" "$B"`], { env: {} });
-    expect(await new Response(p.stdout).text()).toBe(`${env.A}|${env.B}`);
   });
 });
 

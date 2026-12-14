@@ -60,7 +60,7 @@ export function uiRoutes(cfg: Config, store: Store, ds: DeployStore, deploys: De
         </PageHead>
         <Flash ok={c.req.query("ok")} err={c.req.query("err")} />
         {rows.length > 0 && <Stats items={[
-          { label: "Projects", value: projects.length, tone: "violet" },
+          { label: "Projects", value: projects.length },
           ...appStats(rows),
         ]} />}
         {!deploys.enabled && <Notice>Deploy buttons are off until the GitHub App is configured. Deploys still run from GitHub.</Notice>}

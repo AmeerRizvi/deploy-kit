@@ -1,16 +1,4 @@
-// Output formats for an env, and parsing pasted .env text.
-
-/** For Docker Compose `env_file: format: raw` — values are taken literally, one per line. */
-export function toRaw(env: Record<string, string>): string {
-  const multi = Object.entries(env).filter(([, v]) => /[\r\n]/.test(v)).map(([k]) => k);
-  if (multi.length) throw new FormatError(`multi-line values can't go in a raw env file: ${multi.join(", ")}`);
-  return Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join("");
-}
-
-/** For `eval`/`source` in a shell: export KEY='value' with single quotes escaped. */
-export function toShell(env: Record<string, string>): string {
-  return Object.entries(env).map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'\n`).join("");
-}
+// Parsing pasted .env text.
 
 export class FormatError extends Error {}
 

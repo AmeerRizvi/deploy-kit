@@ -1,6 +1,5 @@
 // Starts deploys through the GitHub App and keeps their status current, by polling
-// active runs (works behind Tailscale) and, if exposed, from GitHub webhooks.
-import { createHmac, timingSafeEqual } from "node:crypto";
+// active runs.
 import { ACTIVE, REF_RE, type Deploy, type DeployStore } from "./deploy-store";
 import { GitHubError, type GitHubApp, type Run } from "./github";
 import { UserError, type App } from "./store";
@@ -59,7 +58,7 @@ export class DeployService {
 
   /**
    * Bring every active deploy up to date. Calls never run in parallel; a call made while a
-   * pass is running waits for one more full pass, so no trigger (webhook, new deploy) is lost.
+   * pass is running waits for one more full pass, so no trigger (a new deploy) is lost.
    */
   sync(): Promise<void> {
     if (!this.gh) return Promise.resolve();
@@ -114,25 +113,6 @@ export class DeployService {
       status: run.status,
       conclusion: run.status === "completed" ? (run.conclusion ?? "unknown") : null,
     });
-  }
-
-  /** GitHub `workflow_run` webhook. Returns false when the signature is wrong. */
-  async webhook(secret: string, signature: string | undefined, event: string | undefined, raw: string): Promise<boolean> {
-    const expected = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
-    const a = Buffer.from(signature ?? ""), b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
-    if (event !== "workflow_run") return true;
-    let run: Run | undefined;
-    try {
-      run = (JSON.parse(raw) as { workflow_run?: Run }).workflow_run;
-    } catch {
-      return true;
-    }
-    if (!run) return true;
-    const d = await this.ds.findByRunId(run.id);
-    if (d) await this.apply(d.id, run);
-    else void this.sync(); // maybe a run we haven't matched to its deploy yet
-    return true;
   }
 
   startPolling(everyMs = 5000) {

@@ -1,88 +1,59 @@
 # deploy-kit
 
-One way to deploy every app, plus a panel that holds every app's env.
+One way to deploy every app, driven by **Ops**: a small self-hosted panel that holds each app's
+settings and secrets, encrypted. GitHub keeps only the code.
 
 | Part | What it does |
 |---|---|
-| `.github/workflows/container.yml` | Build image on a native runner → GHCR → write `app.env` from the panel → migrate → `compose up --wait` → roll back if unhealthy |
-| `.github/workflows/static.yml` | Build a site (public build values from the panel) → new release folder → atomic `current` switch; `rollback: true` flips back |
-| `panel/` | Web panel + API: encrypted env store, editor, audit log. CI fetches env with its GitHub OIDC token. See [panel/README.md](panel/README.md). |
-| `bin/deploy` | Trigger, watch and list deploys across all repos from your Mac |
+| `.github/workflows/ops.yml` | The reusable deploy workflow every app calls |
+| `actions/ops-config` | Fetches the app's deployment settings from Ops with the job's GitHub OIDC token |
+| `scripts/ops-run.ts` | Builds static sites and deploys over SSH from the runner |
+| `scripts/remote-*.sh` | Run on the server: Compose rollout with health check and rollback, or atomic static release switch |
+| `panel/` | Ops itself: UI, API, encrypted store, deploy buttons, audit log. See [panel/README.md](panel/README.md). |
 
-## How a deploy gets its env
+## How a deploy works
 
 ```
-deploy job ──(GitHub OIDC token: "I am joyboy-ae/wabridge, environment production")──▶ panel
-panel: token valid? repo matches the app? subject on the env's access list? ──▶ returns that env only
-deploy job ──scp──▶ server /opt/<app>/app.env (mode 600) ──▶ compose up
+deploy job ──OIDC token ("repo X, environment production, workflow Y on main")──▶ Ops
+Ops: repo, exact subject and workflow match the app? ──▶ profile (+ public build env)
+runner: build image → GHCR, or build the static site
+deploy job ──OIDC token again, with the build's config hash──▶ Ops ──▶ server SSH access + runtime env
+runner ──SSH──▶ server: write app.env (mode 600), compose up --wait (roll back if unhealthy)
+                        or unpack a release and switch `current`
 ```
 
-No secret for the panel is stored in GitHub. The only GitHub secret left is the SSH deploy key.
+No deploy secrets or variables are stored in GitHub. The settings and server are pinned between
+build and deploy, so an edit in Ops mid-run makes the run restart instead of mixing configurations.
 
-## Server setup (once per server)
+## Add an app
 
-```bash
-adduser --disabled-password deploy && usermod -aG docker deploy
-```
-
-Then add the deploy public key to `~deploy/.ssh/authorized_keys`, and make sure Docker Compose is 2.30 or newer (`docker compose version`).
-
-## Repo setup (once per repo)
-
-**Production environment** (Settings → Environments → production):
-
-| Kind | Name | Value |
-|---|---|---|
-| var | `DEPLOY_HOST` | server IP or hostname |
-| var | `DEPLOY_USER` | `deploy` |
-| var | `DEPLOY_PORT` | optional, default 22 |
-| var | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <host>` |
-| secret | `DEPLOY_SSH_KEY` | private deploy key. Keep it an environment secret and explicitly pass its name in the caller (see below). |
-
-**Repo or org variable:** `PANEL_URL`, e.g. `https://panel.your-tailnet.ts.net`.
-
-**In the panel:** add the app (name + repo). It starts with a `prod` env readable by `repo:<owner>/<repo>:environment:production`. Paste the app's current `.env`.
-
-## Using it
+1. **Server (once):** a `deploy` user in the `docker` group, Docker Compose 2.30+. In Ops: Servers → Add server, then SSH access (private key + pinned `known_hosts`).
+2. **In Ops:** Add app (name, repo, type, server, workflow file). Fill in Deployment settings and the `prod` values.
+   Access lists take the exact immutable OIDC subject, e.g. `repo:owner@<id>/repo@<id>:environment:production`.
+   Static sites only get public build values (`VITE_`, `PUBLIC_`, `NEXT_PUBLIC_`).
+3. **In the repo:** a workflow that calls deploy-kit, on the main branch:
 
 ```yaml
+name: Deploy API
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: Existing image tag to redeploy (empty = build this commit), default: '' }
+      # static sites instead: rollback: { type: boolean, default: false }
+permissions: { contents: read }
 jobs:
   deploy:
     permissions: { contents: read, packages: write, id-token: write }
-    uses: AmeerRizvi/deploy-kit/.github/workflows/container.yml@v1
-    secrets:
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+    uses: AmeerRizvi/deploy-kit/.github/workflows/ops.yml@v1
     with:
-      app: myapp-api                       # also the panel app name
-      platform: linux/arm64                # server chip → native build runner
-      tag: ${{ inputs.tag }}               # empty = build this commit
-      compose-file: deploy/compose.yml     # image: ${IMAGE}, env_file: app.env
-      service: api
-      migrate-command: bun run db:migrate
+      app: myapp-api
+      panel-url: https://ops.joyboy.work
+      tag: ${{ inputs.tag }}
 ```
 
-Full examples: [examples/wabridge/](examples/wabridge/).
-
-The runner that fetches env must reach the panel. Your self-hosted Mac on the tailnet does. Static builds fetch env in the build job too, so their access list needs `repo:<owner>/<repo>:ref:refs/heads/main`.
-
-## The `deploy` command
-
-```bash
-ln -s "$PWD/bin/deploy" /usr/local/bin/deploy
-```
-```bash
-mkdir -p ~/.config/deploy-kit && cp bin/apps.example.tsv ~/.config/deploy-kit/apps.tsv
-```
-
-Then: `deploy status`, `deploy <app>`, `deploy <app> --tag <sha>`, `deploy <site> --rollback`.
+Jobs run on the self-hosted Mac runner by default (`runner` input). It must reach Ops over HTTPS.
 
 ## Versioning
 
-Callers pin `@v1`. Test changes from a branch (`@my-branch` plus `kit-ref: my-branch`), then move the tag: `git tag -f v1 && git push -f origin v1`.
-
-## Moving an existing app over
-
-1. Add the app in the panel and paste its server `.env`.
-2. Add the compose file and swap the workflow for the short caller.
-3. First deploy only: if the app ran with `docker run`, remove the old container first (`docker rm -f <name>`). Expect a few seconds of downtime.
-4. Delete the old server `.env` and the local `.env.production` / `.env.github` copies.
+Callers pin `@v1`. Test changes from a branch (`@my-branch` plus `kit-ref: my-branch`), then move the tag:
+`git tag -f v1 && git push -f origin v1`.

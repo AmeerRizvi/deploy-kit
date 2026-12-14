@@ -62,11 +62,11 @@ export const testConfig = (): Config => ({
   githubApp: null,
 });
 
-export async function setup(opts: { githubApp?: Config["githubApp"]; githubFetch?: typeof fetch; webhookSecret?: string } = {}) {
+export async function setup(opts: { githubApp?: Config["githubApp"]; githubFetch?: typeof fetch} = {}) {
   const db = await freshDb();
   const master = randomBytes(32);
   const store = await Store.open(db.url, master);
-  const cfg = { ...testConfig(), githubApp: opts.githubApp ?? null, webhookSecret: opts.webhookSecret };
+  const cfg = { ...testConfig(), githubApp: opts.githubApp ?? null };
   const gh = await fakeGithub(cfg.publicUrl);
   const { app, deploys } = createPanel({ cfg, store, verify: gh.verify, githubFetch: opts.githubFetch });
   return {

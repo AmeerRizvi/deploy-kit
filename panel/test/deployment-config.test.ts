@@ -25,6 +25,23 @@ test('build phase excludes runtime secrets and SSH access; deploy is pinned to i
 test('SSH access requires exact repository identity, environment, and assigned workflow on main',async()=>{
  for(const override of [{repository:'other/repo'},{sub:sub.replace('@456','@999')},{sub:sub.replace('production','staging')},{workflow_ref:'joyboy-ae/wabridge/.github/workflows/other.yml@refs/heads/main'},{workflow_ref:claims().workflow_ref.replace('main','untrusted')}, {workflow_ref:undefined}])expect((await request('build',undefined,override)).status).toBe(403);
 });
+test('missing, garbage and wrong-audience tokens get 401',async()=>{
+ const post=(auth?:string)=>t.app.request('http://localhost:8080/api/v1/deployment',{method:'POST',headers:{'content-type':'application/json',...(auth?{authorization:auth}:{})},body:JSON.stringify({app:'api',phase:'build'})});
+ expect((await post()).status).toBe(401);
+ expect((await post('Bearer garbage')).status).toBe(401);
+ expect((await post(`Bearer ${await t.gh.token(claims(),{aud:'https://someone-else.example'})}`)).status).toBe(401);
+});
+test('an unknown app and another repository get the same refusal, and owner or repo ID changes are refused',async()=>{
+ const other=await request('build',undefined,{repository:'joyboy-ae/evil'});
+ const unknown=await t.app.request('http://localhost:8080/api/v1/deployment',{method:'POST',headers:{authorization:`Bearer ${await t.gh.token(claims())}`,'content-type':'application/json'},body:JSON.stringify({app:'nope',phase:'build'})});
+ expect(other.status).toBe(403);expect(unknown.status).toBe(403);expect(await other.text()).toBe(await unknown.text());
+ for(const wrong of [sub.replace('@123','@999'),'repo:joyboy-ae/wabridge:environment:production'])expect((await request('build',undefined,{sub:wrong})).status).toBe(403);
+});
+test('fetches and denials are audited, and values never land in the audit log',async()=>{
+ const rows=(await t.store.sql`select action, detail from audit`) as any[];
+ expect(rows.some(r=>r.action==='env.fetch')).toBe(true);expect(rows.some(r=>r.action==='deployment.denied')).toBe(true);
+ for(const r of rows){expect(String(r.detail)).not.toContain('runtime-private-value');expect(String(r.detail)).not.toContain(key);}
+});
 test('server access UI never renders saved private keys',async()=>{
  const r=await t.app.request('http://localhost:8080/servers/server/access',{headers:{cookie}});expect(r.status).toBe(200);expect(await r.text()).not.toContain(key);
 });

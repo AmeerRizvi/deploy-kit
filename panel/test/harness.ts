@@ -1,6 +1,5 @@
 // Demo mode: the real panel wired to a fake GitHub, with sample servers and apps, and
-// runs that progress on their own (queued → in progress → success). Also serves a fake
-// GitHub OIDC token endpoint on :8081 so actions/panel-env can be tried end-to-end.
+// runs that progress on their own (queued → in progress → success).
 //   bun test/harness.ts        → http://localhost:8090 (dev login)
 // Uses a throwaway database that is dropped on exit. Never use in production.
 import { randomBytes } from "node:crypto";
@@ -41,21 +40,13 @@ setInterval(() => {
   const now = Date.now();
   for (const r of gh.runs) {
     const age = now - Date.parse(r.created_at);
-    const failing = gh.dispatches.find((d, i) => i === r.id - 9000)?.ref === "fail";
+    const failing = gh.dispatches.find((_, i) => i === r.id - 9000)?.ref === "fail";
     if (r.status === "queued" && age > 3000) gh.set(r.id, "in_progress");
     else if (r.status === "in_progress" && age > 12000) gh.set(r.id, "completed", failing ? "failure" : "success");
   }
 }, 1000);
 
 Bun.serve({ port, fetch: app.fetch });
-Bun.serve({
-  port: port + 1,
-  async fetch(req) {
-    const u = new URL(req.url);
-    if (req.headers.get("authorization") !== "Bearer fake-request-token") return new Response("no", { status: 401 });
-    return Response.json({ value: await oidc.token(oidc.job(process.env.FAKE_REPO ?? "joyboy-ae/wabridge"), { aud: u.searchParams.get("audience") ?? "" }) });
-  },
-});
 console.log(`demo panel: http://localhost:${port}/auth/dev  (fake GitHub; branch "fail" makes a run fail)`);
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {

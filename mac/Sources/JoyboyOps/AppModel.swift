@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     /// A server's id, or `AppModel.map` for the server map.
     @Published var selection: String? = AppModel.map
     static let map = "map"
+    static let runners = "runners"
     @Published var error: String?
     @Published var panelAddress: String
     @Published var showingImport = false

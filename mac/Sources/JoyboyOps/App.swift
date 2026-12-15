@@ -4,11 +4,13 @@ import SwiftUI
 struct JoyboyOpsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
+    @StateObject private var runners = RunnerStore()
 
     var body: some Scene {
         Window("Joyboy Ops", id: "main") {
             RootView()
                 .environmentObject(model)
+                .environmentObject(runners)
                 .frame(minWidth: 860, minHeight: 540)
                 .preferredColorScheme(.dark)
                 .tint(.white)

@@ -9,6 +9,7 @@ struct EditorRequest: Identifiable {
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var runners: RunnerStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var editor: EditorRequest?
     @State private var search = ""
@@ -28,7 +29,9 @@ struct RootView: View {
             sidebar(login).navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
         } detail: {
             Group {
-                if model.selection == AppModel.map && (model.loaded && !model.servers.isEmpty) {
+                if model.selection == AppModel.runners {
+                    RunnersView()
+                } else if model.selection == AppModel.map && (model.loaded && !model.servers.isEmpty) {
                     ServerMapView(search: search)
                 } else if let server = model.servers.first(where: { $0.id == model.selection }) {
                     ServerView(server: server, session: model.session(for: server), edit: { editor = .init(server: server, addingLogin: $0) }).id(server.id)
@@ -77,6 +80,14 @@ struct RootView: View {
             } icon: { Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Theme.muted) }
                 .padding(.vertical, 3)
                 .tag(AppModel.map)
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Runners").font(.system(size: 13, weight: .medium))
+                    Text(runners.loaded ? "\(runners.onlineCount) of \(runners.rows.count) running on this Mac" : "Build machines on this Mac").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                }
+            } icon: { Image(systemName: "shippingbox").foregroundStyle(Theme.muted) }
+                .padding(.vertical, 3)
+                .tag(AppModel.runners)
             Section("Servers") {
                 ForEach(shown) { server in
                     HStack(spacing: 10) {

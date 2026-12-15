@@ -7,7 +7,10 @@ import { DeployStore } from "./deploy-store";
 import { DeployService } from "./deploys";
 import { GitHubApp } from "./github";
 import type { Verifier } from "./oidc";
+import { DeviceStore } from "./device-store";
+import { appApi } from "./routes/app-api";
 import { deploymentApi } from "./routes/deployment-api";
+import { APP_SCHEME, devicesUi } from "./routes/devices-ui";
 import { uiRoutes } from "./routes/ui";
 import type { Store } from "./store";
 
@@ -15,6 +18,7 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
   const { cfg, store, verify } = opts;
   const app = new Hono();
   const ds = new DeployStore(store.sql);
+  const devices = new DeviceStore(store.sql);
   const deploys = new DeployService(ds, cfg.githubApp ? new GitHubApp(cfg.githubApp, opts.githubFetch) : null);
 
   app.use(
@@ -28,7 +32,8 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
         styleSrc: ["'unsafe-inline'"],
         imgSrc: ["'self'"],
         connectSrc: ["'none'"],
-        formAction: ["'self'", "https://github.com"],
+        // The app scheme: approving a Mac posts a form that redirects back into the Mac app.
+        formAction: ["'self'", "https://github.com", `${APP_SCHEME}:`],
         frameAncestors: ["'none'"],
         baseUri: ["'none'"],
       },
@@ -46,7 +51,9 @@ export function createPanel(opts: { cfg: Config; store: Store; verify: Verifier;
   });
 
   app.route("/api", deploymentApi(store, ds, verify));
+  app.route("/api/v1", appApi(cfg, store, ds, devices));
   app.route("/", authRoutes(cfg, store, opts.fetchImpl));
+  app.route("/", devicesUi(cfg, devices));
   app.route("/", uiRoutes(cfg, store, ds, deploys));
 
   app.onError((err, c) => {

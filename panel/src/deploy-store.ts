@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import { NAME_RE, UserError, type App } from "./store";
 
-export type Server = { id: string; name: string; host: string; arch: "amd64" | "arm64"; note: string };
+export type Server = { id: string; name: string; host: string; arch: "amd64" | "arm64"; note: string; hostKeys: string };
 export type AppSettings = { kind: "container" | "static"; workflow: string; deployRef: string; serverId: string | null };
 export type Deploy = {
   id: number;
@@ -58,18 +58,67 @@ export class DeployStore {
     const rows = await this.sql`
       select s.*, coalesce((select string_agg(a.name, ',' order by a.name) from apps a where a.server_id = s.id), '') as apps
       from servers s order by s.name`;
-    return rows.map((r: any) => ({ id: r.id, name: r.name, host: r.host, arch: r.arch, note: r.note, apps: String(r.apps).split(",").filter(Boolean) }));
+    return rows.map((r: any) => ({ id: r.id, name: r.name, host: r.host, arch: r.arch, note: r.note, hostKeys: r.host_keys, apps: String(r.apps).split(",").filter(Boolean) }));
   }
 
-  async addServer(name: string, host: string, arch: string, note: string, actor: string) {
+  async getServer(id: string): Promise<Server | null> {
+    const [r] = await this.sql`select * from servers where id = ${id}`;
+    return r ? { id: r.id, name: r.name, host: r.host, arch: r.arch, note: r.note, hostKeys: r.host_keys } : null;
+  }
+
+  private async checkServer(name: string, host: string, arch: string, id: string | null) {
     if (!NAME_RE.test(name)) throw new UserError("Server name: lowercase letters, digits, . _ -");
     if (!/^[A-Za-z0-9][A-Za-z0-9.:-]*$/.test(host)) throw new UserError("Host must be an IP or hostname");
     if (arch !== "amd64" && arch !== "arm64") throw new UserError("Chip must be amd64 or arm64");
-    const [dup] = await this.sql`select 1 from servers where name = ${name}`;
-    if (dup) throw new UserError(`Server ${name} already exists`);
+    const [dup] = await this.sql`select id from servers where name = ${name}`;
+    if (dup && dup.id !== id) throw new UserError(`Server ${name} already exists`);
+  }
+
+  async addServer(name: string, host: string, arch: string, note: string, actor: string): Promise<string> {
+    await this.checkServer(name, host, arch, null);
+    const id = crypto.randomUUID();
     await this.sql.begin(async (tx) => {
-      await tx`insert into servers (name, host, arch, note) values (${name}, ${host}, ${arch}, ${note})`;
+      await tx`insert into servers (id, name, host, arch, note) values (${id}, ${name}, ${host}, ${arch}, ${note})`;
       await tx`insert into audit (actor, action, detail) values (${actor}, 'server.add', ${`${name} ${host} ${arch}`})`;
+    });
+    return id;
+  }
+
+  async updateServer(id: string, name: string, host: string, arch: string, note: string, actor: string) {
+    await this.checkServer(name, host, arch, id);
+    await this.sql.begin(async (tx) => {
+      // A different host is a different machine: its old host key no longer applies.
+      const [ok] = await tx`update servers set name = ${name}, arch = ${arch}, note = ${note}, host = ${host},
+                              host_keys = case when host = ${host} then host_keys else '' end
+                            where id = ${id} returning id`;
+      if (!ok) throw new UserError("That server no longer exists");
+      await tx`insert into audit (actor, action, detail) values (${actor}, 'server.update', ${`${name} ${host} ${arch}`})`;
+    });
+  }
+
+  async removeServer(id: string, actor: string) {
+    await this.sql.begin(async (tx) => {
+      const apps = await tx`select name from apps where server_id = ${id} order by name`;
+      if (apps.length) throw new UserError(`Still used by ${apps.map((a: any) => a.name).join(", ")}. Move those apps to another server first.`);
+      const [s] = await tx`delete from servers where id = ${id} returning name`;
+      if (s) await tx`insert into audit (actor, action, detail) values (${actor}, 'server.remove', ${s.name})`;
+    });
+  }
+
+  /** `host` is the address the key was seen on, in case the server was edited while connecting. */
+  async pinHostKeys(id: string, host: string, knownHosts: string, actor: string) {
+    const keys = knownHosts.replace(/\r\n?/g, "\n").trim();
+    if (!keys || keys.length > 16_384 || !keys.split("\n").every((l) => /^\S+ (ssh|ecdsa|sk)-\S+ [A-Za-z0-9+/=]+( .*)?$/.test(l))) throw new UserError("Not a valid host key");
+    await this.sql.begin(async (tx) => {
+      const [s] = await tx`update servers set host_keys = ${`${keys}\n`} where id = ${id} and host = ${host} and host_keys = '' returning name`;
+      if (s) await tx`insert into audit (actor, action, detail) values (${actor}, 'server.hostkey.pin', ${s.name})`;
+    });
+  }
+
+  async forgetHostKeys(id: string, actor: string) {
+    await this.sql.begin(async (tx) => {
+      const [s] = await tx`update servers set host_keys = '' where id = ${id} returning name`;
+      if (s) await tx`insert into audit (actor, action, detail) values (${actor}, 'server.hostkey.forget', ${s.name})`;
     });
   }
 

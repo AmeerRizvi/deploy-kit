@@ -86,3 +86,39 @@ create table if not exists server_access (
   updated_by text not null,
   updated_at timestamptz not null default now()
 );
+
+-- ---------- Mac app ----------
+-- Host keys pinned on first connection from the Mac app. Public data, so not encrypted.
+alter table servers add column if not exists host_keys text not null default '';
+
+-- Your own login to a server, used by the Mac app's terminal. Deliberately a separate table from
+-- server_access: the deployment API reads only that one, so CI can never receive an admin login.
+create table if not exists server_admin (
+  server_id   uuid primary key references servers(id) on delete cascade,
+  ssh_user    text not null,
+  ssh_port    int  not null,
+  auth        text not null check (auth in ('password', 'key')),
+  data_key    text not null,
+  payload     text not null,
+  updated_by  text not null,
+  updated_at  timestamptz not null default now()
+);
+
+-- Signed-in Macs. Only a hash of each token is stored.
+create table if not exists devices (
+  id            uuid primary key default gen_random_uuid(),
+  login         text not null,
+  name          text not null,
+  token_hash    text not null unique,
+  created_at    timestamptz not null default now(),
+  last_used_at  timestamptz not null default now()
+);
+
+-- One-time sign-in codes, swapped for a device token within two minutes.
+create table if not exists device_codes (
+  code_hash   text primary key,
+  login       text not null,
+  name        text not null,
+  challenge   text not null,
+  expires_at  timestamptz not null
+);

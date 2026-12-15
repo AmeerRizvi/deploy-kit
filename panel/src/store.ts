@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { decryptValue, encryptValue, newDataKey, unwrapDataKey } from "./crypto";
 
 export type App = { id: string; name: string; repo: string };
+export type ServerAdmin = { user: string; port: number; auth: "password" | "key"; password: string; privateKey: string; passphrase: string };
 export type AppEnv = { name: string; allowedSubjects: string[] };
 export type SecretRow = { key: string; version: number; updatedBy: string; updatedAt: Date };
 export type AuditRow = { id: number; at: Date; actor: string; action: string; app: string | null; env: string | null; detail: string | null };
@@ -11,6 +12,10 @@ export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const NAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
 export const ENV_RE = /^[a-z0-9][a-z0-9_-]*$/;
 export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+// Browsers submit textareas with \r\n, and OpenSSH refuses its own key format with \r in it
+// ("invalid format"). Store and hand out keys with plain \n.
+const unixLines = (v: string) => v.replace(/\r\n?/g, "\n");
 
 export class Store {
   constructor(readonly sql: SQL, private readonly master: Buffer) {}
@@ -26,6 +31,7 @@ export class Store {
   }
 
   async setServerAccess(serverId: string, access: { user: string; port: number; privateKey: string; knownHosts: string }, actor: string) {
+    access = { ...access, privateKey: unixLines(access.privateKey), knownHosts: unixLines(access.knownHosts) };
     if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(access.user) || !Number.isInteger(access.port) || access.port < 1 || access.port > 65535) throw new UserError("Invalid SSH user or port");
     if (!access.knownHosts.trim()) throw new UserError("Pinned SSH host keys are required");
     if (!access.privateKey.trim()) throw new UserError("SSH private key is required");
@@ -48,7 +54,61 @@ export class Store {
     if (!row) return null;
     const scope = `server:${serverId}`;
     const dk = unwrapDataKey(this.master,row.data_key,scope);
-    return JSON.parse(decryptValue(dk,scope,'ssh','access',row.payload));
+    const access = JSON.parse(decryptValue(dk,scope,'ssh','access',row.payload));
+    // Keys saved before line endings were normalised may still hold \r\n from the browser.
+    return { ...access, privateKey: unixLines(access.privateKey), knownHosts: unixLines(access.knownHosts) };
+  }
+
+  async serversWithDeployAccess(): Promise<Set<string>> {
+    return new Set((await this.sql`select server_id from server_access`).map((r: any) => r.server_id));
+  }
+
+  // ---------- admin logins (Mac app only, never given to CI) ----------
+
+  async listServerAdmins(): Promise<Map<string, Pick<ServerAdmin, "user" | "port" | "auth">>> {
+    const rows = await this.sql`select server_id, ssh_user, ssh_port, auth from server_admin`;
+    return new Map(rows.map((r: any) => [r.server_id, { user: r.ssh_user, port: r.ssh_port, auth: r.auth }]));
+  }
+
+  /** A blank password or key keeps the saved one, as long as the login type stays the same. */
+  async setServerAdmin(serverId: string, next: ServerAdmin, actor: string) {
+    // The first character matters: ssh would read a user starting with "-" as an option.
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(next.user)) throw new UserError("Invalid SSH user");
+    if (!Number.isInteger(next.port) || next.port < 1 || next.port > 65535) throw new UserError("SSH port must be 1–65535");
+    const old = await this.getServerAdmin(serverId);
+    const kept = old?.auth === next.auth ? old : null;
+    let secret: Pick<ServerAdmin, "password" | "privateKey" | "passphrase">;
+    if (next.auth === "password") {
+      const password = next.password || kept?.password || "";
+      if (!password) throw new UserError("Enter the password");
+      if (/[\r\n]/.test(password)) throw new UserError("The password can't contain line breaks");
+      secret = { password, privateKey: "", passphrase: "" };
+    } else {
+      const fresh = unixLines(next.privateKey).trim();
+      if (fresh && !/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(fresh)) throw new UserError("That doesn't look like an SSH private key");
+      if (!fresh && !kept) throw new UserError("Add the SSH private key");
+      secret = fresh
+        ? { password: "", privateKey: `${fresh}\n`, passphrase: next.passphrase }
+        : { password: "", privateKey: kept!.privateKey, passphrase: next.passphrase || kept!.passphrase };
+    }
+    const scope = `server-admin:${serverId}`;
+    const wrapped = newDataKey(this.master, scope);
+    const payload = encryptValue(unwrapDataKey(this.master, wrapped, scope), scope, "ssh", "admin", JSON.stringify(secret));
+    await this.sql.begin(async (tx) => {
+      await tx`insert into server_admin (server_id, ssh_user, ssh_port, auth, data_key, payload, updated_by)
+               values (${serverId}, ${next.user}, ${next.port}, ${next.auth}, ${wrapped}, ${payload}, ${actor})
+               on conflict (server_id) do update set ssh_user = excluded.ssh_user, ssh_port = excluded.ssh_port, auth = excluded.auth,
+                 data_key = excluded.data_key, payload = excluded.payload, updated_by = excluded.updated_by, updated_at = now()`;
+      await tx`insert into audit (actor, action, detail) values (${actor}, 'server.admin.set', ${serverId})`;
+    });
+  }
+
+  async getServerAdmin(serverId: string): Promise<ServerAdmin | null> {
+    const [r] = await this.sql`select ssh_user, ssh_port, auth, data_key, payload from server_admin where server_id = ${serverId}`;
+    if (!r) return null;
+    const scope = `server-admin:${serverId}`;
+    const secret = JSON.parse(decryptValue(unwrapDataKey(this.master, r.data_key, scope), scope, "ssh", "admin", r.payload));
+    return { user: r.ssh_user, port: r.ssh_port, auth: r.auth, ...secret };
   }
 
   // ---------- apps ----------

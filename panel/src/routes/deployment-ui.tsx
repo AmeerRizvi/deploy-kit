@@ -52,7 +52,7 @@ export function deploymentUi(cfg:Config,store:Store,ds:DeployStore){
   const server=(await ds.listServers()).find(s=>s.name===c.req.param('name'));if(!server)return c.notFound();const f=await c.req.parseBody();
   const host=String(f.host??'').trim();if(!/^[A-Za-z0-9][A-Za-z0-9.:-]*$/.test(host))throw new UserError('Invalid server host');
   const old=await store.getServerAccess(server.id);await store.setServerAccess(server.id,{user:String(f.user??''),port:Number(f.port),knownHosts:String(f.knownHosts??''),privateKey:String(f.privateKey??'').trim()||old?.privateKey||''},c.get('user'));
-  await store.sql`update servers set host=${host} where id=${server.id}`;
+  await store.sql`update servers set host=${host}, host_keys = case when host=${host} then host_keys else '' end where id=${server.id}`;
   return c.redirect(back(`/servers/${server.name}/access`,'ok','Shared SSH access saved in Ops.'));
  },e=>e instanceof UserError));
  return r;

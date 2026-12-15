@@ -52,3 +52,22 @@ test('static builds reject private variable names instead of leaking them into b
  await t.store.deleteSecret(app,'prod','DATABASE_URL','ameer');await t.store.setSecrets(app,'prod',{PUBLIC_URL:'https://example.test'},'ameer');
  const b=await(await request('build')).json();expect(b.buildEnv).toEqual({PUBLIC_URL:'https://example.test'});
 });
+test('SSH keys pasted with Windows line endings are handed to ssh with plain newlines',async()=>{
+ // Browsers submit textareas with \r\n; OpenSSH then rejects its own key format as "invalid format".
+ const {mkdtempSync,readFileSync,writeFileSync,chmodSync}=await import('node:fs');const {join}=await import('node:path');const {tmpdir}=await import('node:os');
+ const {encryptValue,newDataKey,unwrapDataKey}=await import('../src/crypto');
+ const dir=mkdtempSync(join(tmpdir(),'ops-key-'));const keyFile=join(dir,'id');
+ expect(Bun.spawnSync(['ssh-keygen','-q','-t','ed25519','-N','','-f',keyFile]).exitCode).toBe(0);
+ const crlf=readFileSync(keyFile,'utf8').replace(/\n/g,'\r\n');
+ const usable=async()=>{const d=await (await request('deploy',(await (await request('build')).json()).configHash)).json();
+  expect(d.server.privateKey).not.toContain('\r');writeFileSync(keyFile,d.server.privateKey+'\n');chmodSync(keyFile,0o600);
+  return Bun.spawnSync(['ssh-keygen','-y','-f',keyFile]).exitCode;};
+ // Saved through Ops now.
+ await t.store.setServerAccess(server.id,{user:'deploy',port:22,privateKey:crlf,knownHosts:'203.0.113.10 ssh-ed25519 AAAATEST\r\n'},'ameer');
+ expect(await usable()).toBe(0);
+ // Saved before the fix, with \r\n still in the encrypted payload.
+ const scope=`server:${server.id}`;const wrapped=newDataKey((t.store as any).master,scope);
+ const payload=encryptValue(unwrapDataKey((t.store as any).master,wrapped,scope),scope,'ssh','access',JSON.stringify({user:'deploy',port:22,privateKey:crlf,knownHosts:'203.0.113.10 ssh-ed25519 AAAATEST'}));
+ await t.store.sql`update server_access set data_key=${wrapped},payload=${payload} where server_id=${server.id}`;
+ expect(await usable()).toBe(0);
+});

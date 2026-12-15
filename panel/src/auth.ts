@@ -8,7 +8,11 @@ import type { Store } from "./store";
 
 const SESSION = "panel_session";
 const STATE = "panel_oauth_state";
+const NEXT = "panel_next";
 const SESSION_HOURS = 12;
+
+/** Only the Mac sign-in page needs to survive a login; anything else starts at the home page. */
+const isConnectPage = (path: string) => path.startsWith("/devices/connect?");
 
 export type Env = { Variables: { user: string } };
 
@@ -40,7 +44,11 @@ export async function currentUser(c: Context, cfg: Config): Promise<string | nul
 export function requireUser(cfg: Config): MiddlewareHandler<Env> {
   return async (c, next) => {
     const user = await currentUser(c, cfg);
-    if (!user) return c.redirect("/login");
+    if (!user) {
+      const url = new URL(c.req.url);
+      if (c.req.method === "GET" && isConnectPage(url.pathname + url.search)) setCookie(c, NEXT, url.pathname + url.search, cookieOpts(cfg, 600));
+      return c.redirect("/login");
+    }
     // Belt and braces against cross-site form posts.
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       const origin = c.req.header("origin");
@@ -49,6 +57,13 @@ export function requireUser(cfg: Config): MiddlewareHandler<Env> {
     c.set("user", user);
     await next();
   };
+}
+
+/** Where to go after logging in: back to a pending Mac sign-in, else home. */
+function afterLogin(c: Context): string {
+  const next = getCookie(c, NEXT) ?? "";
+  deleteCookie(c, NEXT, { path: "/" });
+  return isConnectPage(next) ? next : "/";
 }
 
 export function authRoutes(cfg: Config, store: Store, fetchImpl: typeof fetch = fetch) {
@@ -97,7 +112,7 @@ export function authRoutes(cfg: Config, store: Store, fetchImpl: typeof fetch = 
     }
     await startSession(c, cfg, who);
     await store.audit(who, "login", null, null, "github");
-    return c.redirect("/");
+    return c.redirect(afterLogin(c));
   });
 
   // Local development only (config refuses it unless PANEL_URL is localhost).
@@ -106,7 +121,7 @@ export function authRoutes(cfg: Config, store: Store, fetchImpl: typeof fetch = 
     const who = cfg.allowedLogins[0]!;
     await startSession(c, cfg, who);
     await store.audit(who, "login", null, null, "dev");
-    return c.redirect("/");
+    return c.redirect(afterLogin(c));
   });
 
   r.post("/logout", (c) => {

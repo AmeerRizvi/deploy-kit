@@ -211,6 +211,7 @@ const svg = (d: Child) => <svg viewBox="0 0 24 24" fill="none" stroke="currentCo
 const icons = {
   projects: svg(<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
   servers: svg(<><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /><path d="M6 6h.01M6 18h.01" /></>),
+  devices: svg(<><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M2 20h20" /></>),
   audit: svg(<><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8M16 13h-2" /></>),
 };
 const logo = svg(<path d="m12 2 9 5v10l-9 5-9-5V7z M12 22V12 M21 7l-9 5-9-5" />);
@@ -256,6 +257,7 @@ export function Layout(props: { title: string; user: string; children: Child; re
               <nav class="sb-menu" aria-label="Sections">
                 {item("projects", "/", "Projects")}
                 {item("servers", "/servers", "Servers")}
+                {item("devices", "/devices", "Macs")}
                 {item("audit", "/audit", "Audit log")}
               </nav>
             </div>

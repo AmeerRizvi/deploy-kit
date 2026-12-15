@@ -19,6 +19,8 @@ struct JoyboyOpsApp: App {
         .commands {
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r")
+                Button("Import from ops-v2…") { model.showingImport = true }
+                    .disabled({ if case .signedIn = model.account { false } else { true } }())
             }
         }
     }

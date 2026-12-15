@@ -37,6 +37,7 @@ struct RootView: View {
                         Label("No servers yet", systemImage: "server.rack")
                     } description: { Text("Servers you add here also appear in Ops on the web.") } actions: {
                         Button("Add server") { editor = .init(server: nil) }.buttonStyle(PrimaryButton())
+                        Button("Import from ops-v2") { model.showingImport = true }.buttonStyle(QuietButton())
                     }
                 } else if let offline = model.offline {
                     ContentUnavailableView {
@@ -50,6 +51,7 @@ struct RootView: View {
             .background(Theme.background)
             .ignoresSafeArea(edges: .top)
         }
+        .sheet(isPresented: $model.showingImport) { ImportSheet() }
         .sheet(item: $editor) { ServerEditor(server: $0.server, addingLogin: $0.addingLogin) }
         // Restarts when the app comes forward, so data is fresh the moment you look at it.
         .task(id: scenePhase) {
@@ -107,6 +109,7 @@ struct RootView: View {
                 HStack {
                     Menu {
                         Link("Open Ops on the web", destination: model.panel)
+                        Button("Import from ops-v2…") { model.showingImport = true }
                         Divider()
                         Button("Sign Out") { Task { await model.signOut() } }
                     } label: { Label(login.isEmpty ? "Account" : login, systemImage: "person.crop.circle") }

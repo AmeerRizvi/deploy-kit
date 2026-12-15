@@ -73,4 +73,75 @@ final class JoyboyOpsTests: XCTestCase {
         XCTAssertFalse(Psql.arguments(for: c).joined(separator: " ").contains("pw"))
         XCTAssertEqual(Psql.passLine(for: c), "db.example.test:5432:*:admin@db:pw\\:with\\\\colon\n")
     }
+
+    // MARK: Import from ops-v2
+
+    private let workerJSON = #"""
+    {"servers":[
+      {"id":"a","name":"AMEER MAIN 8GB","host":"95.111.246.225","user":"root","port":22,"password":"pw1","privateKey":"","privateKeyPassphrase":"","notes":"main box","createdAt":"x","updatedAt":"x",
+       "billing":{"account":"Contabo","cycle":"monthly","amount":9.5,"currency":"eur","expiresOn":"2027-01-05"},
+       "hostedProjects":[
+         {"id":"p1","name":"Strength365","environment":"Production","location":"https://s365.test","notes":"","github":{"configurationId":"c","repository":{"id":1,"name":"strength-365","fullName":"joyboy-ae/strength-365","owner":"joyboy-ae","isPrivate":true,"htmlUrl":"https://github.com/joyboy-ae/strength-365","defaultBranch":"main","updatedAt":null}}},
+         {"id":"p2","name":"WA WhatsApp","environment":"Production\nline","location":"","notes":"n","github":null,"avatar":null}]},
+      {"id":"b","kind":"postgres","name":"ameer-postgres-free-2026","host":"pg.postgres.database.azure.com","user":"pgadminuser","port":5432,"password":"pw2","privateKey":"","privateKeyPassphrase":"","notes":null,"billing":{"broken":true},"createdAt":"x","updatedAt":"x"},
+      {"id":"c","name":"ORACLE ALWAYS FREE SERVER (ARM)","host":"193.123.87.188","user":"opc","port":22,"password":"","privateKey":"-----BEGIN OPENSSH PRIVATE KEY-----\nk\n-----END OPENSSH PRIVATE KEY-----\n","privateKeyPassphrase":"pp","notes":"","hostedProjects":[],"createdAt":"x","updatedAt":"x"},
+      {"id":"d","name":"no login","host":"203.0.113.50","user":"root","port":22,"password":"","privateKey":"","privateKeyPassphrase":"","notes":"","hostedProjects":[],"createdAt":"x","updatedAt":"x"}
+    ]}
+    """#
+
+    func testSlugs() {
+        XCTAssertEqual(ImportPlan.slug("AMEER MAIN 8GB"), "ameer-main-8gb")
+        XCTAssertEqual(ImportPlan.slug("ORACLE ALWAYS FREE SERVER (ARM)"), "oracle-always-free-server-arm")
+        XCTAssertEqual(ImportPlan.slug("  Café — Prod! "), "cafe-prod")
+        XCTAssertEqual(ImportPlan.slug("***"), "server")
+    }
+
+    func testNewServersGetEverything() throws {
+        let items = ImportPlan.make(try V2Source.decode(Data(workerJSON.utf8)), existing: [])
+        XCTAssertEqual(items.map(\.name), ["ameer-main-8gb", "ameer-postgres-free-2026", "oracle-always-free-server-arm", "no-login"])
+        let main = items[0]
+        XCTAssertFalse(main.isMerge)
+        XCTAssertEqual(main.fields.note, "AMEER MAIN 8GB")
+        XCTAssertEqual(main.fields.notebook, "main box")
+        XCTAssertEqual(main.fields.billing?.currency, "EUR")
+        XCTAssertEqual(main.admin?.auth, .password)
+        XCTAssertEqual(main.admin?.password, "pw1")
+        XCTAssertEqual(main.projects.map(\.repo), ["joyboy-ae/strength-365", ""])
+        XCTAssertEqual(main.projects[1].environment, "Production line")
+        // A broken billing block is dropped, not fatal; PostgreSQL always signs in with a password.
+        XCTAssertEqual(items[1].fields.kind, .postgres)
+        XCTAssertNil(items[1].fields.billing)
+        XCTAssertEqual(items[1].admin?.auth, .password)
+        XCTAssertEqual(items[1].fields.note, "")
+        XCTAssertEqual(items[2].fields.arch, "arm64")
+        XCTAssertEqual(items[2].admin?.auth, .key)
+        XCTAssertEqual(items[2].admin?.passphrase, "pp")
+        XCTAssertNil(items[3].admin)
+        XCTAssertEqual(items[3].problems, ["No login saved in ops-v2"])
+    }
+
+    func testTheShortExportHasNoProjects() throws {
+        let json = #"{"servers":[{"id":"a","name":"x","host":"h","user":"root","port":22,"kind":"ssh","auth":"password","password":"p","privateKey":"","privateKeyPassphrase":"","notes":"","billing":null}]}"#
+        let item = ImportPlan.make(try V2Source.decode(Data(json.utf8)), existing: [])[0]
+        XCTAssertTrue(item.projects.isEmpty)
+        XCTAssertEqual(item.problems.count, 1)
+        XCTAssertThrowsError(try V2Source.decode(Data("[]".utf8)))
+    }
+
+    func testAnExistingServerIsOnlyFilledIn() throws {
+        let existingJSON = #"{"id":"s1","name":"contabo-1","host":"95.111.246.225","arch":"amd64","note":"","kind":"ssh","notebook":"","billing":null,"hostKeyPinned":false,"deployAccess":true,"admin":{"user":"root","port":22,"auth":"key"},"projects":[{"entryId":null,"app":"strength-api","name":"strength-api","environment":"","location":"","notes":"","repo":"joyboy-ae/strength-365","deploy":null},{"entryId":"e1","app":null,"name":"wa whatsapp","environment":"","location":"","notes":"","repo":"","deploy":null}]}"#
+        let existing = try OpsAPI.decoder.decode(Server.self, from: Data(existingJSON.utf8))
+        let item = ImportPlan.make(try V2Source.decode(Data(workerJSON.utf8)), existing: [existing])[0]
+        XCTAssertTrue(item.isMerge)
+        XCTAssertEqual(item.name, "contabo-1")
+        XCTAssertTrue(item.fillsDetails)
+        XCTAssertEqual(item.fields.notebook, "main box")
+        XCTAssertNil(item.admin, "a saved login is never replaced")
+        XCTAssertEqual(item.projects.map(\.name), ["Strength365"])
+        XCTAssertEqual(item.projects[0].app, "strength-api", "linked to the Ops app with the same repo")
+        XCTAssertEqual(item.skippedProjects, 1)
+        // New names never collide with what's there.
+        let renamed = ImportPlan.make(try V2Source.decode(Data(workerJSON.utf8)), existing: [try OpsAPI.decoder.decode(Server.self, from: Data(existingJSON.replacingOccurrences(of: "contabo-1", with: "no-login").replacingOccurrences(of: "95.111.246.225", with: "198.51.100.1").utf8))])
+        XCTAssertEqual(renamed[3].name, "no-login-2")
+    }
 }

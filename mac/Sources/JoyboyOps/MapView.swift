@@ -4,9 +4,9 @@ import SwiftUI
 
 /// Server boxes packed into columns, shortest column first. Recomputed from the data and the
 /// window size, so there are no positions to save or drag.
-struct MapLayout {
+struct MapLayout: Equatable {
     static let width: CGFloat = 236, gap: CGFloat = 28, margin: CGFloat = 48
-    static let header: CGFloat = 62, row: CGFloat = 44, empty: CGFloat = 40, bottom: CGFloat = 8
+    static let header: CGFloat = 62, row: CGFloat = 36, empty: CGFloat = 40, bottom: CGFloat = 8
 
     let frames: [String: CGRect]
     let size: CGSize
@@ -49,46 +49,71 @@ struct ProjectEditRequest: Identifiable {
     let project: Project?
 }
 
+// MARK: - Camera
+
+/// Where the map is looked at from: world points are scaled, then shifted by `pan`.
+struct MapCamera: Equatable {
+    static let range: ClosedRange<CGFloat> = 0.25...1.8
+    var scale: CGFloat = 1
+    var pan: CGSize = .zero
+
+    /// Zooms keeping the world point under `anchor` (a view point) where it is.
+    mutating func zoom(by factor: CGFloat, around anchor: CGPoint) {
+        let target = (scale * factor).clamped(to: Self.range)
+        let ratio = target / scale
+        pan = CGSize(width: anchor.x - (anchor.x - pan.width) * ratio, height: anchor.y - (anchor.y - pan.height) * ratio)
+        scale = target
+    }
+
+    /// The camera that shows all of `content` inside `rect`, never larger than 110%.
+    static func fitting(_ content: CGSize, in rect: CGRect) -> MapCamera {
+        guard content.width > 0, content.height > 0, rect.width > 0, rect.height > 0 else { return MapCamera() }
+        let scale = min(1.1, rect.width / content.width, rect.height / content.height).clamped(to: range)
+        return MapCamera(scale: scale, pan: CGSize(width: rect.midX - content.width * scale / 2, height: rect.midY - content.height * scale / 2))
+    }
+}
+
 // MARK: - Map
 
 struct ServerMapView: View {
     let search: String
     @EnvironmentObject private var model: AppModel
-    @State private var zoom: CGFloat = 1
+    @State private var camera = MapCamera()
+    @State private var panStart: CGSize?
     @State private var pinchStart: CGFloat?
-    @State private var fitted = false
+    /// Once you pan or zoom, data refreshes stop re-fitting the map.
+    @State private var userMoved = false
+    @State private var viewport: CGSize = .zero
     @State private var inspected: MapItem?
     @State private var serverEditor: EditorRequest?
     @State private var projectEditor: ProjectEditRequest?
 
-    private static let zoomRange: ClosedRange<CGFloat> = 0.35...1.6
+    private static let top: CGFloat = 64, bottom: CGFloat = 56, side: CGFloat = 28, inspectorWidth: CGFloat = 310
 
     var body: some View {
         GeometryReader { geo in
-            let layout = MapLayout(model.servers, viewport: CGSize(width: geo.size.width - 40, height: geo.size.height - 120))
-            ZStack {
-                ScrollView([.horizontal, .vertical]) {
-                    canvas(layout)
-                        .scaleEffect(zoom, anchor: .topLeading)
-                        .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
-                        .padding(.top, 56).padding(.bottom, 64)
-                        .frame(minWidth: geo.size.width, minHeight: geo.size.height)
+            let layout = MapLayout(model.servers, viewport: CGSize(width: geo.size.width - Self.side * 2, height: geo.size.height - Self.top - Self.bottom))
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    MapBackdrop(camera: camera)
+                        .contentShape(Rectangle())
+                        .onTapGesture { inspected = nil }
+                    MapWorld(servers: model.servers, layout: layout, search: search, live: model.liveIDs, inspected: inspected,
+                             select: { inspected = $0 }, connect: connect)
+                        .equatable()
+                        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+                        .scaleEffect(camera.scale, anchor: .topLeading)
+                        .offset(camera.pan)
                 }
-                .scrollIndicators(.hidden)
-                .background(Theme.background)
-                .onTapGesture { inspected = nil }
-                .gesture(MagnifyGesture()
-                    .onChanged { value in
-                        let start = pinchStart ?? zoom
-                        pinchStart = start
-                        zoom = (start * value.magnification).clamped(to: Self.zoomRange)
-                    }
-                    .onEnded { _ in pinchStart = nil })
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .gesture(panGesture.simultaneously(with: pinchGesture))
+
+                ScrollMonitor { event, point in handleScroll(event, at: point) }
 
                 VStack(spacing: 0) {
                     topBar
                     Spacer()
-                    bottomBar(layout: layout, viewport: geo.size)
+                    bottomBar(layout)
                 }
                 if let inspected, let item = resolve(inspected) {
                     HStack {
@@ -96,25 +121,80 @@ struct ServerMapView: View {
                         MapInspector(item: item, close: { self.inspected = nil }, open: { self.inspected = $0 },
                                      editServer: { serverEditor = .init(server: $0, addingLogin: $1) },
                                      editProject: { projectEditor = .init(server: $0, project: $1) })
-                            .frame(width: 310)
-                            .padding(.top, 64).padding(.bottom, 64).padding(.trailing, 14)
+                            .frame(width: Self.inspectorWidth)
+                            .padding(.top, Self.top).padding(.bottom, Self.bottom).padding(.trailing, 14)
                     }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .onAppear { if !fitted { fit(layout, geo.size) } }
-            .onChange(of: model.servers.count) { fit(layout, geo.size) }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .coordinateSpace(.named("map"))
+            .onAppear { viewport = geo.size; fit(layout, animated: false) }
+            .onChange(of: geo.size) { viewport = geo.size; if !userMoved { fit(layout, animated: false) } }
+            .onChange(of: model.servers.count) { if !userMoved { fit(layout, animated: true) } }
             .onChange(of: inspected) { if let inspected, resolve(inspected) == nil { self.inspected = nil } }
         }
+        .background(Theme.background)
         .animation(.easeOut(duration: 0.18), value: inspected)
         .sheet(item: $serverEditor) { ServerEditor(server: $0.server, addingLogin: $0.addingLogin) }
         .sheet(item: $projectEditor) { ProjectEditor(server: $0.server, project: $0.project) }
     }
 
-    private func fit(_ layout: MapLayout, _ viewport: CGSize) {
-        guard layout.size.width > 0 else { return }
-        fitted = true
-        zoom = min(1, (viewport.width - 40) / layout.size.width, (viewport.height - 120) / layout.size.height).clamped(to: Self.zoomRange)
+    // MARK: Camera
+
+    private var visible: CGRect {
+        CGRect(x: Self.side, y: Self.top, width: max(1, viewport.width - Self.side * 2), height: max(1, viewport.height - Self.top - Self.bottom))
+    }
+
+    private func fit(_ layout: MapLayout, animated: Bool) {
+        let next = MapCamera.fitting(layout.size, in: visible)
+        if animated { withAnimation(.easeOut(duration: 0.25)) { camera = next } } else { camera = next }
+        userMoved = false
+    }
+
+    private func zoomStep(_ factor: CGFloat) {
+        userMoved = true
+        withAnimation(.easeOut(duration: 0.15)) { camera.zoom(by: factor, around: CGPoint(x: visible.midX, y: visible.midY)) }
+    }
+
+    private var panGesture: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("map"))
+            .onChanged { value in
+                userMoved = true
+                let start = panStart ?? camera.pan
+                panStart = start
+                camera.pan = CGSize(width: start.width + value.translation.width, height: start.height + value.translation.height)
+            }
+            .onEnded { _ in panStart = nil }
+    }
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                userMoved = true
+                let start = pinchStart ?? camera.scale
+                pinchStart = start
+                let anchor = CGPoint(x: value.startLocation.x, y: value.startLocation.y)
+                camera.zoom(by: start * value.magnification / camera.scale, around: anchor)
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+
+    /// Two-finger scroll pans; ⌘ or ⌃ scroll, or a mouse wheel, zooms around the pointer.
+    /// Scrolling over the details panel is left to the panel.
+    private func handleScroll(_ event: NSEvent, at point: CGPoint) -> Bool {
+        if inspected != nil, point.x > viewport.width - Self.inspectorWidth - 28 { return false }
+        guard point.y > Self.top - 8, point.y < viewport.height - Self.bottom + 8 else { return false }
+        userMoved = true
+        let wantsZoom = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) || !event.hasPreciseScrollingDeltas
+        if wantsZoom {
+            let delta = event.scrollingDeltaY.clamped(to: -24...24)
+            if delta != 0 { camera.zoom(by: exp(delta * (event.hasPreciseScrollingDeltas ? 0.01 : 0.022)), around: point) }
+        } else {
+            camera.pan = CGSize(width: camera.pan.width + event.scrollingDeltaX, height: camera.pan.height + event.scrollingDeltaY)
+        }
+        return true
     }
 
     private func resolve(_ item: MapItem) -> MapInspector.Item? {
@@ -125,23 +205,6 @@ struct ServerMapView: View {
             guard let server = model.servers.first(where: { $0.id == id }), let p = server.projects.first(where: { $0.id == project }) else { return nil }
             return .project(server, p)
         }
-    }
-
-    // MARK: Canvas
-
-    private func canvas(_ layout: MapLayout) -> some View {
-        ZStack(alignment: .topLeading) {
-            DotGrid().frame(width: layout.size.width, height: layout.size.height)
-            ForEach(model.servers) { server in
-                if let frame = layout.frames[server.id] {
-                    ServerCard(server: server, search: search, live: model.liveIDs.contains(server.id), inspected: inspected,
-                               select: { inspected = $0 }, connect: { connect(server) })
-                        .frame(width: frame.width, height: frame.height, alignment: .top)
-                        .offset(x: frame.minX, y: frame.minY)
-                }
-            }
-        }
-        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
     }
 
     private func connect(_ server: Server) {
@@ -161,19 +224,19 @@ struct ServerMapView: View {
             Button { serverEditor = .init(server: nil) } label: { Label("Add Server", systemImage: "plus") }.buttonStyle(PrimaryButton())
         }
         .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 10)
-        .background(LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
     }
 
-    private func bottomBar(layout: MapLayout, viewport: CGSize) -> some View {
+    private func bottomBar(_ layout: MapLayout) -> some View {
         HStack {
-            Text("Click for details · Double-click to connect · Pinch to zoom").font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text("Drag or scroll to move · ⌘-scroll or pinch to zoom · Double-click to connect").font(.system(size: 11)).foregroundStyle(Theme.muted)
             Spacer()
             HStack(spacing: 2) {
-                barButton("minus", "Zoom out") { zoom = (zoom / 1.2).clamped(to: Self.zoomRange) }
-                Text("\(Int((zoom * 100).rounded()))%").font(.system(size: 11, design: .monospaced)).frame(width: 44)
-                barButton("plus", "Zoom in") { zoom = (zoom * 1.2).clamped(to: Self.zoomRange) }
+                barButton("minus", "Zoom out") { zoomStep(1 / 1.25) }.keyboardShortcut("-")
+                Text("\(Int((camera.scale * 100).rounded()))%").font(.system(size: 11, design: .monospaced)).frame(width: 44)
+                barButton("plus", "Zoom in") { zoomStep(1.25) }.keyboardShortcut("=")
                 Rectangle().fill(Theme.line).frame(width: 1, height: 16).padding(.horizontal, 4)
-                barButton("arrow.up.left.and.arrow.down.right", "Fit to window") { fit(layout, viewport) }
+                barButton("arrow.up.left.and.arrow.down.right", "Fit everything") { fit(layout, animated: true) }.keyboardShortcut("0")
                 barButton("arrow.clockwise", "Refresh") { Task { await model.refresh() } }
             }
             .padding(4)
@@ -181,7 +244,6 @@ struct ServerMapView: View {
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line) }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
-        .animation(.easeOut(duration: 0.15), value: zoom)
     }
 
     private func barButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
@@ -190,17 +252,90 @@ struct ServerMapView: View {
     }
 }
 
-private struct DotGrid: View {
+/// All the cards, in world coordinates. Equatable on its data, so panning and zooming only
+/// move it and never rebuild the cards.
+private struct MapWorld: View, Equatable {
+    let servers: [Server]
+    let layout: MapLayout
+    let search: String
+    let live: Set<String>
+    let inspected: MapItem?
+    let select: (MapItem) -> Void
+    let connect: (Server) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.servers == b.servers && a.layout == b.layout && a.search == b.search && a.live == b.live && a.inspected == b.inspected
+    }
+
     var body: some View {
-        Canvas { context, size in
-            let dot = Path(ellipseIn: CGRect(x: 0, y: 0, width: 1.6, height: 1.6))
-            for x in stride(from: CGFloat(12), to: size.width, by: 24) {
-                for y in stride(from: CGFloat(12), to: size.height, by: 24) {
-                    context.fill(dot.offsetBy(dx: x, dy: y), with: .color(.white.opacity(0.07)))
+        ZStack(alignment: .topLeading) {
+            ForEach(servers) { server in
+                if let frame = layout.frames[server.id] {
+                    ServerCard(server: server, search: search, live: live.contains(server.id), inspected: inspected,
+                               select: select, connect: { connect(server) })
+                        .frame(width: frame.width, height: frame.height, alignment: .top)
+                        .offset(x: frame.minX, y: frame.minY)
                 }
             }
         }
-        .allowsHitTesting(false)
+    }
+}
+
+/// The dot grid, fixed to the world so it moves and scales with the cards. One path, one fill.
+private struct MapBackdrop: View {
+    let camera: MapCamera
+
+    var body: some View {
+        Canvas { context, size in
+            var spacing = 24 * camera.scale
+            while spacing < 12 { spacing *= 2 }
+            let radius = max(0.6, 0.8 * camera.scale)
+            let startX = camera.pan.width.truncatingRemainder(dividingBy: spacing) - spacing
+            let startY = camera.pan.height.truncatingRemainder(dividingBy: spacing) - spacing
+            var dots = Path()
+            for x in stride(from: startX, to: size.width + spacing, by: spacing) {
+                for y in stride(from: startY, to: size.height + spacing, by: spacing) {
+                    dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                }
+            }
+            context.fill(dots, with: .color(.white.opacity(0.07)))
+        }
+    }
+}
+
+/// Takes scroll-wheel events over the map before any scroll view does. A local event monitor,
+/// so nothing sits above the cards to steal their clicks.
+private struct ScrollMonitor: NSViewRepresentable {
+    let handler: (NSEvent, CGPoint) -> Bool
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.handler = handler
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) { view.handler = handler }
+
+    final class MonitorView: NSView {
+        var handler: (NSEvent, CGPoint) -> Bool = { _, _ in false }
+        private var token: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let token { NSEvent.removeMonitor(token) }
+            token = nil
+            guard window != nil else { return }
+            token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, !self.isHiddenOrHasHiddenAncestor else { return event }
+                let local = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(local), window.attachedSheet == nil else { return event }
+                return self.handler(event, CGPoint(x: local.x, y: self.isFlipped ? local.y : self.bounds.height - local.y)) ? nil : event
+            }
+        }
+
+        deinit { if let token { NSEvent.removeMonitor(token) } }
     }
 }
 
@@ -285,8 +420,6 @@ private struct ProjectRow: View {
                 Rectangle().fill(Theme.line).frame(width: 9, height: 1).offset(y: MapLayout.row / 2)
             }
             .frame(width: 10, height: MapLayout.row, alignment: .topLeading)
-            Text(project.initials).font(.system(size: 9, weight: .bold)).frame(width: 24, height: 24)
-                .background(Theme.raised, in: .rect(cornerRadius: 5))
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                 HStack(spacing: 4) {

@@ -178,7 +178,6 @@ struct ServerView: View {
 
     private func projectRow(_ project: Project, last: Bool) -> some View {
         HStack(spacing: 12) {
-            Text(project.initials).font(.system(size: 10, weight: .bold)).frame(width: 28, height: 28).background(Theme.raised, in: .rect(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).fontWeight(.medium)
                 Text([project.environment, project.app.map { "Ops app \($0)" } ?? "", project.repo].filter { !$0.isEmpty }.joined(separator: " · "))

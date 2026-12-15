@@ -81,7 +81,6 @@ struct MapInspector: View {
             ForEach(server.projects) { project in
                 Button { open(.project(server: server.id, project: project.id)) } label: {
                     HStack(spacing: 8) {
-                        Text(project.initials).font(.system(size: 9, weight: .bold)).frame(width: 22, height: 22).background(Theme.raised, in: .rect(cornerRadius: 5))
                         Text(project.name).font(.system(size: 12)).lineLimit(1)
                         Spacer()
                         if let deploy = project.deploy { Circle().fill(deploy.tone.color).frame(width: 6, height: 6) }
@@ -97,7 +96,10 @@ struct MapInspector: View {
     // MARK: Project
 
     @ViewBuilder private func projectBody(_ server: Server, _ project: Project) -> some View {
-        header(Text(project.initials).font(.system(size: 12, weight: .bold)), project.name, server.name)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+            Text(server.name).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+        }
         HStack(spacing: 8) {
             Button(project.entryId == nil ? "Add Details" : "Edit") { editProject(server, project) }.buttonStyle(PrimaryButton())
             Button("Server") { open(.server(server.id)) }.buttonStyle(QuietButton())

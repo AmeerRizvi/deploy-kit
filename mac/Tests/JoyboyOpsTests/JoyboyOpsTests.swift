@@ -38,7 +38,6 @@ final class JoyboyOpsTests: XCTestCase {
         XCTAssertEqual(server.projects[0].deploy?.tone, .ok)
         XCTAssertNotNil(server.projects[0].deploy?.deployedAt)
         XCTAssertEqual(server.projects[1].url?.host(), "cms.example.test")
-        XCTAssertEqual(server.projects[1].initials, "LC")
         XCTAssertEqual(server.billing?.amount, 12.5)
         XCTAssertTrue(server.matches("legacy"))
         XCTAssertFalse(server.matches("nothing-like-this"))

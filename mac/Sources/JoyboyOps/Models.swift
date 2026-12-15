@@ -81,11 +81,6 @@ struct Project: Codable, Hashable, Identifiable {
     }
 
     /// Two-letter badge, like ops-v2's avatars without the images.
-    var initials: String {
-        let words = name.split { !$0.isLetter && !$0.isNumber }
-        let letters = words.count > 1 ? words.prefix(2).compactMap(\.first) : Array(name.filter { $0.isLetter || $0.isNumber }.prefix(2))
-        return String(letters).uppercased()
-    }
 
     struct Deploy: Codable, Hashable {
         let kind: String

@@ -96,11 +96,12 @@ final class AppModel: ObservableObject {
             guard token == used else { return }
             apply(fresh)
             if login.isEmpty { account = .signedIn(login: name) }
-            offline = nil
+            if offline != nil { offline = nil }
         } catch {
             guard token == used, !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
             if (error as? APIError)?.status == 401 { return expired() }
-            offline = error.localizedDescription
+            let message = error.localizedDescription
+            if offline != message { offline = message }
         }
     }
 
@@ -112,7 +113,7 @@ final class AppModel: ObservableObject {
     private func apply(_ fresh: [Server]) {
         for old in servers where !(fresh.first { $0.id == old.id }?.sameConnection(as: old) ?? false) { dropSession(old.id) }
         if servers != fresh { servers = fresh }
-        loaded = true
+        if !loaded { loaded = true }
         if selection != Self.map && selection != Self.runners && !fresh.contains(where: { $0.id == selection }) { selection = Self.map }
     }
 
@@ -227,7 +228,9 @@ final class AppModel: ObservableObject {
         sessions[id] = session
         // Sessions are created while views build, so publish on the next turn.
         watchers[id] = session.$phase.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] phase in
-            if phase == .running { self?.liveIDs.insert(id) } else { self?.liveIDs.remove(id) }
+            guard let self else { return }
+            let live = phase == .running
+            if live != self.liveIDs.contains(id) { if live { self.liveIDs.insert(id) } else { self.liveIDs.remove(id) } }
         }
         return session
     }

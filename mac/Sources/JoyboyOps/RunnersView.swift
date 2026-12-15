@@ -60,16 +60,18 @@ final class RunnerStore: ObservableObject {
             }
             remoteCache = fresh
             let blocked = fresh.filter { $0.value == nil }.map(\.key).filter { !$0.contains("/") }.sorted()
-            remoteProblem = blocked.isEmpty ? nil : "GitHub won’t list runners for \(blocked.joined(separator: ", ")) until your GitHub CLI login has the admin:org scope."
+            let problem: String? = blocked.isEmpty ? nil : "GitHub won’t list runners for \(blocked.joined(separator: ", ")) until your GitHub CLI login has the admin:org scope."
+            if problem != remoteProblem { remoteProblem = problem }
         }
         let cache = remoteCache
-        rows = await Task.detached {
+        let fresh = await Task.detached {
             runners.map { runner in
                 let remote: RemoteRunner?? = cache[runner.scope].map { list in list.map { $0.first { $0.name == runner.name } } } ?? nil
                 return Row(runner: runner, status: RunnerControl.status(runner, services: svc, listeners: lis), remote: remote)
             }
         }.value
-        loaded = true
+        if fresh != rows { rows = fresh }
+        if !loaded { loaded = true }
     }
 
     func perform(_ row: Row, _ action: @escaping (LocalRunner) async throws -> Void) async {

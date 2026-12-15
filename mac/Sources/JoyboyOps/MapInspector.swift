@@ -48,11 +48,12 @@ struct MapInspector: View {
             }
             Button("Open") { model.selection = server.id }.buttonStyle(QuietButton())
             Spacer()
-            Menu {
-                Button("Edit Server…") { editServer(server, false) }
-                if let command = server.connectCommand { Button("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) } }
-                Button("Copy Address") { copy(server.host) }
-            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            ActionMenu.more("More") {
+                var items: [MenuItem] = [.action("Edit Server…") { editServer(server, false) }]
+                if let command = server.connectCommand { items.append(.action("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) }) }
+                items.append(.action("Copy Address") { copy(server.host) })
+                return items
+            }
         }
         facts {
             fact("Type", server.kind.label)

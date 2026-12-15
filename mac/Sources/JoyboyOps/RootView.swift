@@ -110,13 +110,18 @@ struct RootView: View {
                     Label("Can’t reach Ops", systemImage: "wifi.slash").font(.system(size: 11)).foregroundStyle(Theme.running).help(offline)
                 }
                 HStack {
-                    Menu {
-                        Link("Open Ops on the web", destination: model.panel)
-                        Button("Import from ops-v2…") { model.showingImport = true }
-                        Divider()
-                        Button("Sign Out") { Task { await model.signOut() } }
-                    } label: { Label(login.isEmpty ? "Account" : login, systemImage: "person.crop.circle") }
-                        .menuStyle(.borderlessButton).fixedSize()
+                    ActionMenu(items: {
+                        [.link("Open Ops on the web", model.panel),
+                         .action("Import from ops-v2…") { model.showingImport = true },
+                         .divider,
+                         .action("Sign Out") { Task { await model.signOut() } }]
+                    }) {
+                        HStack(spacing: 4) {
+                            Label(login.isEmpty ? "Account" : login, systemImage: "person.crop.circle")
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                        }
+                        .foregroundStyle(.primary)
+                    }
                     Spacer()
                     Button { editor = .init(server: nil) } label: { Image(systemName: "plus") }
                         .buttonStyle(.borderless).keyboardShortcut("n").help("Add server").accessibilityLabel("Add server")

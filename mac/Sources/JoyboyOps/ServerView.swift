@@ -60,15 +60,13 @@ struct ServerView: View {
             } else {
                 Button("Connect", action: connect).buttonStyle(PrimaryButton())
             }
-            Menu {
-                Button("Edit…") { edit(false) }
-                Button("Copy Address") { copy(server.host) }
-                if let command = server.connectCommand { Button("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) } }
-                if server.hostKeyPinned { Button("Forget Host Key…") { confirmingForget = true } }
-                Divider()
-                Button("Remove…", role: .destructive) { confirmingRemove = true }
-            } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+            ActionMenu.more("More") {
+                var items: [MenuItem] = [.action("Edit…") { edit(false) }, .action("Copy Address") { copy(server.host) }]
+                if let command = server.connectCommand { items.append(.action("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) }) }
+                if server.hostKeyPinned { items.append(.action("Forget Host Key…") { confirmingForget = true }) }
+                items += [.divider, .action("Remove…", destructive: true) { confirmingRemove = true }]
+                return items
+            }
         }
         .padding(.horizontal, 22).padding(.vertical, 14)
     }
@@ -194,13 +192,13 @@ struct ServerView: View {
                 HStack(spacing: 5) { Circle().fill(deploy.tone.color).frame(width: 6, height: 6); Text(deploy.statusLabel) }
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(deploy.tone.color)
             }
-            Menu {
-                Button(project.entryId == nil ? "Add Details…" : "Edit…") { projectEditor = .init(server: server, project: project) }
-                if let app = project.app { Link("Open in Ops", destination: model.panel.appending(path: "apps/\(app)")) }
-                if let repo = project.repoURL { Link("Open Repository", destination: repo) }
-                if project.entryId != nil { Divider(); Button("Remove…", role: .destructive) { removing = project } }
-            } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Project actions")
+            ActionMenu.more("Project actions") {
+                var items: [MenuItem] = [.action(project.entryId == nil ? "Add Details…" : "Edit…") { projectEditor = .init(server: server, project: project) }]
+                if let app = project.app { items.append(.link("Open in Ops", model.panel.appending(path: "apps/\(app)"))) }
+                if let repo = project.repoURL { items.append(.link("Open Repository", repo)) }
+                if project.entryId != nil { items += [.divider, .action("Remove…", destructive: true) { removing = project }] }
+                return items
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .contentShape(.rect)

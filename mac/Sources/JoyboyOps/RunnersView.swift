@@ -260,19 +260,18 @@ private struct RunnerRow: View {
             } else {
                 primary
             }
-            Menu {
-                Button("Show Log") { log() }
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([row.runner.folder]) }
-                if let url = row.runner.settingsURL { Link("Open on GitHub", destination: url) }
+            ActionMenu.more("More for \(row.runner.folderName)") {
+                var items: [MenuItem] = [
+                    .action("Show Log", log),
+                    .action("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([row.runner.folder]) },
+                ]
+                if let url = row.runner.settingsURL { items.append(.link("Open on GitHub", url)) }
                 if row.status.serviceInstalled {
-                    Divider()
-                    Button("Remove Service") { Task { await store.perform(row) { try await RunnerControl.uninstallService($0) } } }
+                    items += [.divider, .action("Remove Service") { Task { await store.perform(row) { try await RunnerControl.uninstallService($0) } } }]
                 }
-                Divider()
-                Button("Remove from GitHub…", role: .destructive) { unregister() }
-            } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28, height: 24)
-                .accessibilityLabel("More for \(row.runner.folderName)")
+                items += [.divider, .action("Remove from GitHub…", destructive: true, unregister)]
+                return items
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .contentShape(Rectangle())

@@ -164,3 +164,92 @@ describe("admin login", () => {
     expect((await api("POST", `/servers/${s.id}/connect`)).json.knownHosts.trim()).toBe(HOSTKEY);
   });
 });
+
+describe("server details", () => {
+  const BILL = { cycle: "monthly", account: "Contabo · ops@", amount: 12.5, currency: "eur", expiresOn: "2027-01-31" };
+  test("type, notebook and billing round-trip, and a plain edit keeps them", async () => {
+    const s = (await api("POST", "/servers", { name: "billed", host: "203.0.113.30", arch: "amd64", note: "", notebook: "line 1\r\nline 2", billing: BILL })).json.server;
+    expect(s).toMatchObject({ kind: "ssh", notebook: "line 1\nline 2", billing: { ...BILL, currency: "EUR" } });
+    const r = await api("PUT", `/servers/${s.id}`, { name: "billed", host: "203.0.113.30", arch: "arm64", note: "renamed" });
+    expect(r.json.server).toMatchObject({ arch: "arm64", notebook: "line 1\nline 2", billing: { amount: 12.5, expiresOn: "2027-01-31" } });
+    expect((await api("PUT", `/servers/${s.id}`, { name: "billed", host: "203.0.113.30", arch: "amd64", billing: null })).json.server.billing).toBeNull();
+  });
+  test("bad billing is explained", async () => {
+    const s = await add("bad-bill");
+    const put = (billing: object) => api("PUT", `/servers/${s.id}`, { name: "bad-bill", host: "203.0.113.9", arch: "amd64", billing });
+    expect((await put({ ...BILL, cycle: "weekly" })).status).toBe(400);
+    expect((await put({ ...BILL, expiresOn: "2027-02-30" })).json.error).toContain("real date");
+    expect((await put({ ...BILL, currency: "" })).json.error).toContain("currency");
+    expect((await put({ ...BILL, amount: -1 })).status).toBe(400);
+    expect((await put({ ...BILL, amount: "12" })).status).toBe(400);
+    expect((await put({ ...BILL, account: "two\nlines" })).status).toBe(400);
+    expect((await put({ cycle: "fixed", account: "", amount: null, currency: "", expiresOn: "" })).json.server.billing)
+      .toEqual({ cycle: "fixed", account: "", amount: null, currency: "", expiresOn: null });
+  });
+  test("PostgreSQL servers: password login, user@server allowed, no apps or deploy access", async () => {
+    const pg = (await api("POST", "/servers", { name: "pg-1", host: "pg-1.postgres.database.azure.com", arch: "amd64", kind: "postgres" })).json.server;
+    expect(pg.kind).toBe("postgres");
+    expect((await api("PUT", `/servers/${pg.id}/admin`, { user: "admin", port: 5432, auth: "key", privateKey: KEY })).status).toBe(400);
+    expect((await api("PUT", `/servers/${pg.id}/admin`, { user: "admin@pg-1", port: 5432, auth: "password", password: "pw" })).status).toBe(200);
+    expect((await api("POST", `/servers/${pg.id}/connect`)).json).toMatchObject({ kind: "postgres", user: "admin@pg-1", port: 5432 });
+    const ds = new DeployStore(t.store.sql);
+    const app = await t.store.createApp("pg-app", "a/pg", "ameer");
+    await expect(ds.saveSettings(app, { kind: "container", workflow: "d.yml", deployRef: "", serverId: pg.id }, "ameer")).rejects.toThrow("SSH servers");
+    const key = (await import("node:crypto")).generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+    await expect(t.store.setServerAccess(pg.id, { user: "deploy", port: 22, privateKey: key, knownHosts: HOSTKEY }, "ameer")).rejects.toThrow("deploy access");
+    // An SSH user can't contain @, and a server running apps can't become PostgreSQL.
+    const ssh = await add("ssh-host");
+    expect((await api("PUT", `/servers/${ssh.id}/admin`, { user: "a@b", port: 22, auth: "password", password: "pw" })).status).toBe(400);
+    await ds.saveSettings(app, { kind: "container", workflow: "d.yml", deployRef: "", serverId: ssh.id }, "ameer");
+    expect((await api("PUT", `/servers/${ssh.id}`, { name: "ssh-host", host: "203.0.113.9", arch: "amd64", kind: "postgres" })).json.error).toContain("pg-app");
+  });
+});
+
+describe("hosted projects", () => {
+  test("hand-written entries: add, edit, remove, all audited", async () => {
+    const s = await add("docs-box");
+    const e = { name: "Legacy CMS", environment: "Production", location: "https://cms.example.test", notes: "PHP 7", repo: "" };
+    let srv = (await api("POST", `/servers/${s.id}/entries`, e)).json.server;
+    expect(srv.projects).toEqual([{ entryId: expect.any(String), app: null, ...e, deploy: null }]);
+    const id = srv.projects[0].entryId;
+    srv = (await api("PUT", `/servers/${s.id}/entries/${id}`, { ...e, environment: "Staging", repo: "acme/cms" })).json.server;
+    expect(srv.projects[0]).toMatchObject({ environment: "Staging", repo: "acme/cms" });
+    expect((await api("POST", `/servers/${s.id}/entries`, { ...e, repo: "not a repo" })).status).toBe(400);
+    expect((await api("POST", `/servers/${s.id}/entries`, { ...e, name: "" })).status).toBe(400);
+    srv = (await api("DELETE", `/servers/${s.id}/entries/${id}`)).json.server;
+    expect(srv.projects).toEqual([]);
+    const audit = JSON.stringify(await t.store.recentAudit());
+    for (const a of ["server.entry.add", "server.entry.update", "server.entry.remove"]) expect(audit).toContain(a);
+  });
+  test("an entry can't be edited through another server", async () => {
+    const a = await add("owner-box"), b = await add("other-box");
+    const id = (await api("POST", `/servers/${a.id}/entries`, { name: "Mine" })).json.server.projects[0].entryId;
+    expect((await api("PUT", `/servers/${b.id}/entries/${id}`, { name: "Stolen" })).status).toBe(400);
+    await api("DELETE", `/servers/${b.id}/entries/${id}`);
+    expect((await api("GET", "/servers")).json.servers.find((x: any) => x.id === a.id).projects[0].name).toBe("Mine");
+  });
+  test("Ops apps show by themselves, and a linked entry describes the app instead of duplicating it", async () => {
+    const s = await add("app-box");
+    const ds = new DeployStore(t.store.sql);
+    for (const name of ["shop-api", "shop-web"]) {
+      const app = await t.store.createApp(name, "acme/shop", "ameer");
+      await ds.saveSettings(app, { kind: "container", workflow: "d.yml", deployRef: "", serverId: s.id }, "ameer");
+    }
+    let projects = (await api("GET", "/servers")).json.servers.find((x: any) => x.id === s.id).projects;
+    expect(projects.map((p: any) => [p.name, p.app, p.entryId])).toEqual([["shop-api", "shop-api", null], ["shop-web", "shop-web", null]]);
+    expect(projects[0].deploy).toMatchObject({ kind: "container", status: null });
+    projects = (await api("POST", `/servers/${s.id}/entries`, { name: "Shop API", environment: "Production", location: "https://api.shop.test", app: "shop-api" })).json.server.projects;
+    expect(projects.map((p: any) => [p.name, p.app])).toEqual([["Shop API", "shop-api"], ["shop-web", "shop-web"]]);
+    expect(projects[0]).toMatchObject({ location: "https://api.shop.test", repo: "acme/shop", deploy: { kind: "container" } });
+    // One entry per app, and only for apps on this server.
+    expect((await api("POST", `/servers/${s.id}/entries`, { name: "Again", app: "shop-api" })).json.error).toContain("already described");
+    expect((await api("POST", `/servers/${(await add("elsewhere")).id}/entries`, { name: "X", app: "shop-web" })).json.error).toContain("doesn't deploy");
+    expect((await api("POST", `/servers/${s.id}/entries`, { name: "X", app: "nope" })).status).toBe(400);
+  });
+  test("removing a server removes its entries", async () => {
+    const s = await add("gone-box");
+    await api("POST", `/servers/${s.id}/entries`, { name: "Temp" });
+    await api("DELETE", `/servers/${s.id}`);
+    expect((await t.store.sql`select count(*)::int as n from server_entries where server_id = ${s.id}`)[0].n).toBe(0);
+  });
+});

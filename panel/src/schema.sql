@@ -122,3 +122,41 @@ create table if not exists device_codes (
   challenge   text not null,
   expires_at  timestamptz not null
 );
+
+-- ---------- Server details (Mac app map) ----------
+-- What the record points at: an SSH machine, or a PostgreSQL server opened with psql.
+alter table servers add column if not exists kind text not null default 'ssh';
+do $$ begin
+  alter table servers add constraint servers_kind check (kind in ('ssh', 'postgres'));
+exception when duplicate_object then null; end $$;
+-- Long free-form notes; `note` stays the one-line description.
+alter table servers add column if not exists notebook text not null default '';
+-- Who pays for the server and when it renews or runs out. No cycle = not tracked.
+-- The date is plain YYYY-MM-DD text so it means the same calendar day on every Mac.
+alter table servers add column if not exists billing_cycle text;
+alter table servers add column if not exists billing_account text not null default '';
+alter table servers add column if not exists billing_amount numeric(12, 2);
+alter table servers add column if not exists billing_currency text not null default '';
+alter table servers add column if not exists billing_expires_on text;
+do $$ begin
+  alter table servers add constraint servers_billing check (
+    (billing_cycle is null or billing_cycle in ('monthly', 'yearly', 'fixed'))
+    and (billing_expires_on is null or billing_expires_on ~ '^\d{4}-\d{2}-\d{2}$')
+    and (billing_amount is null or billing_amount >= 0));
+exception when duplicate_object then null; end $$;
+
+-- Projects documented by hand on a server: databases, older apps, anything Ops doesn't deploy.
+-- Linking one to an Ops app on the same server shows the two as one project.
+create table if not exists server_entries (
+  id           uuid primary key default gen_random_uuid(),
+  server_id    uuid not null references servers(id) on delete cascade,
+  name         text not null check (length(name) between 1 and 120),
+  environment  text not null default '',
+  location     text not null default '',
+  notes        text not null default '',
+  repo         text not null default '' check (repo = '' or repo ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
+  app_id       uuid references apps(id) on delete set null,
+  created_at   timestamptz not null default now()
+);
+create index if not exists server_entries_server on server_entries (server_id, name);
+create unique index if not exists server_entries_app on server_entries (app_id) where app_id is not null;

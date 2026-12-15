@@ -35,6 +35,8 @@ export class Store {
     if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(access.user) || !Number.isInteger(access.port) || access.port < 1 || access.port > 65535) throw new UserError("Invalid SSH user or port");
     if (!access.knownHosts.trim()) throw new UserError("Pinned SSH host keys are required");
     if (!access.privateKey.trim()) throw new UserError("SSH private key is required");
+    const [srv] = await this.sql`select kind from servers where id = ${serverId}`;
+    if (srv?.kind === "postgres") throw new UserError("PostgreSQL servers don't take deploy access");
     // OpenSSH keys are validated by ssh-keygen during import; PEM keys can be validated here.
     if (!access.privateKey.includes('BEGIN OPENSSH PRIVATE KEY')) {
       try { createPrivateKey(access.privateKey); } catch { throw new UserError("Use an unencrypted SSH private key"); }
@@ -72,9 +74,13 @@ export class Store {
 
   /** A blank password or key keeps the saved one, as long as the login type stays the same. */
   async setServerAdmin(serverId: string, next: ServerAdmin, actor: string) {
+    const [srv] = await this.sql`select kind from servers where id = ${serverId}`;
+    const postgres = srv?.kind === "postgres";
     // The first character matters: ssh would read a user starting with "-" as an option.
-    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(next.user)) throw new UserError("Invalid SSH user");
-    if (!Number.isInteger(next.port) || next.port < 1 || next.port > 65535) throw new UserError("SSH port must be 1–65535");
+    // Older Azure PostgreSQL logins look like user@servername.
+    if (!(postgres ? /^[A-Za-z_][A-Za-z0-9_.@-]*$/ : /^[A-Za-z_][A-Za-z0-9_.-]*$/).test(next.user)) throw new UserError(postgres ? "Invalid database user" : "Invalid SSH user");
+    if (postgres && next.auth !== "password") throw new UserError("PostgreSQL servers sign in with a password");
+    if (!Number.isInteger(next.port) || next.port < 1 || next.port > 65535) throw new UserError("Port must be 1–65535");
     const old = await this.getServerAdmin(serverId);
     const kept = old?.auth === next.auth ? old : null;
     let secret: Pick<ServerAdmin, "password" | "privateKey" | "passphrase">;

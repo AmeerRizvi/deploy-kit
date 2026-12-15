@@ -1,6 +1,11 @@
 import SwiftUI
 
-struct EditorRequest: Identifiable { let id = UUID(); let server: Server? }
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    let server: Server?
+    /// Opened to add a login, so its section starts switched on.
+    var addingLogin = false
+}
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -23,8 +28,10 @@ struct RootView: View {
             sidebar(login).navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
         } detail: {
             Group {
-                if let server = model.servers.first(where: { $0.id == model.selection }) {
-                    ServerView(server: server, session: model.session(for: server), edit: { editor = .init(server: server) }).id(server.id)
+                if model.selection == AppModel.map && (model.loaded && !model.servers.isEmpty) {
+                    ServerMapView(search: search)
+                } else if let server = model.servers.first(where: { $0.id == model.selection }) {
+                    ServerView(server: server, session: model.session(for: server), edit: { editor = .init(server: server, addingLogin: $0) }).id(server.id)
                 } else if model.loaded {
                     ContentUnavailableView {
                         Label("No servers yet", systemImage: "server.rack")
@@ -43,7 +50,7 @@ struct RootView: View {
             .background(Theme.background)
             .ignoresSafeArea(edges: .top)
         }
-        .sheet(item: $editor) { ServerEditor(server: $0.server) }
+        .sheet(item: $editor) { ServerEditor(server: $0.server, addingLogin: $0.addingLogin) }
         // Restarts when the app comes forward, so data is fresh the moment you look at it.
         .task(id: scenePhase) {
             while !Task.isCancelled {
@@ -55,25 +62,32 @@ struct RootView: View {
     }
 
     private var shown: [Server] {
-        search.isEmpty ? model.servers : model.servers.filter { server in
-            ([server.name, server.host] + server.apps.map(\.name)).contains { $0.localizedCaseInsensitiveContains(search) }
-        }
+        model.servers.filter { $0.matches(search) }
     }
 
     private func sidebar(_ login: String) -> some View {
         List(selection: $model.selection) {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Overview").font(.system(size: 13, weight: .medium))
+                    Text("Servers and what runs on them").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                }
+            } icon: { Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Theme.muted) }
+                .padding(.vertical, 3)
+                .tag(AppModel.map)
             Section("Servers") {
                 ForEach(shown) { server in
                     HStack(spacing: 10) {
-                        Image(systemName: "server.rack").foregroundStyle(Theme.muted).frame(width: 18)
+                        Image(systemName: server.kind.symbol).foregroundStyle(Theme.muted).frame(width: 18)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(server.name).font(.system(size: 13, weight: .medium))
-                            Text(server.host).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                            Text(server.admin.map { "\($0.user)@\(server.host)" } ?? server.host).font(.system(size: 11)).foregroundStyle(Theme.muted).truncationMode(.middle)
                         }
                         .lineLimit(1)
                         Spacer(minLength: 0)
-                        if server.apps.contains(where: { $0.tone == .bad }) {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.bad).help("An app’s last deploy didn’t succeed")
+                        if server.needsAttention {
+                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.bad)
+                                .help(server.billing?.needsAttention == true ? "Billing: \(server.billing!.dateText() ?? "")" : "An app’s last deploy didn’t succeed")
                         }
                         if model.liveIDs.contains(server.id) {
                             Circle().fill(Theme.ok).frame(width: 7, height: 7).help("Terminal connected").accessibilityLabel("Terminal connected")
@@ -84,7 +98,7 @@ struct RootView: View {
                 }
             }
         }
-        .searchable(text: $search, placement: .sidebar, prompt: "Find a server or app")
+        .searchable(text: $search, placement: .sidebar, prompt: "Find a server or project")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 if model.loaded, let offline = model.offline {

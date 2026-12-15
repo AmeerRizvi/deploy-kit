@@ -26,7 +26,31 @@ enum SSH {
     }
 }
 
-/// One SSH session in an embedded terminal. It stays open while you look at other servers.
+enum Psql {
+    /// Where psql usually lives on a Mac: Homebrew (libpq or postgresql@N) or Postgres.app.
+    static func find(fileManager: FileManager = .default) -> String? {
+        var candidates = ["/opt/homebrew/bin/psql", "/usr/local/bin/psql", "/opt/homebrew/opt/libpq/bin/psql", "/usr/local/opt/libpq/bin/psql",
+                          "/Applications/Postgres.app/Contents/Versions/latest/bin/psql"]
+        for prefix in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            let versions = ((try? fileManager.contentsOfDirectory(atPath: prefix)) ?? []).filter { $0.hasPrefix("postgresql@") }.sorted().reversed()
+            candidates += versions.map { "\(prefix)/\($0)/bin/psql" }
+        }
+        return candidates.first { fileManager.isExecutableFile(atPath: $0) }
+    }
+
+    /// The password goes in a pgpass file, never in the arguments or the environment.
+    static func arguments(for c: Connection) -> [String] {
+        ["-h", c.host, "-p", String(c.port), "-U", c.user, "-d", "postgres", "-w"]
+    }
+
+    /// One pgpass line; `:` and `\` are escaped as the file format requires.
+    static func passLine(for c: Connection) -> String {
+        func escape(_ v: String) -> String { v.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ":", with: "\\:") }
+        return [c.host, String(c.port), "*", c.user, c.password].map(escape).joined(separator: ":") + "\n"
+    }
+}
+
+/// One SSH or psql session in an embedded terminal. It stays open while you look at other servers.
 @MainActor
 final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcessTerminalViewDelegate {
     enum Phase: Equatable { case idle, connecting, running, ended(String?) }
@@ -36,6 +60,7 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
     private var directory: URL?
     private var pinTask: Task<Void, Never>?
     private var stopping = false
+    private var kind = ServerKind.ssh
     private static let directoryPrefix = "joyboy-ops-ssh-"
 
     override init() {
@@ -57,7 +82,7 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
             // Disconnected, or the server was edited, while the login was being fetched.
             guard phase == .connecting else { return }
             try start(connection)
-            if connection.knownHosts.isEmpty { watchForHostKey(host: connection.host, pin: pin) }
+            if connection.kind == .ssh, connection.knownHosts.isEmpty { watchForHostKey(host: connection.host, pin: pin) }
         } catch {
             cleanUp()
             if phase == .connecting { phase = .ended(error.localizedDescription) }
@@ -68,6 +93,8 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
         let directory = FileManager.default.temporaryDirectory.appending(path: Self.directoryPrefix + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         self.directory = directory
+        kind = c.kind
+        if c.kind == .postgres { return try startPsql(c, directory: directory) }
         try write(c.knownHosts, to: "known_hosts", in: directory, mode: 0o600)
         if c.auth == .key { try write(c.privateKey, to: "identity", in: directory, mode: 0o600) }
         // ssh asks this helper for the password or passphrase, so neither shows up in its arguments.
@@ -81,6 +108,23 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
         environment["SSH_ASKPASS_REQUIRE"] = "force"
         environment["OPS_SSH_SECRET"] = c.auth == .key ? c.passphrase : c.password
         terminal.startProcess(executable: "/usr/bin/ssh", args: SSH.arguments(for: c, directory: directory), environment: environment.map { "\($0.key)=\($0.value)" })
+        phase = .running
+    }
+
+    private func startPsql(_ c: Connection, directory: URL) throws {
+        guard let psql = Psql.find() else {
+            throw APIError(status: 0, message: "psql isn’t installed on this Mac. Install it with: brew install libpq")
+        }
+        try write(Psql.passLine(for: c), to: "pgpass", in: directory, mode: 0o600)
+        var environment = ProcessInfo.processInfo.environment
+        environment["OPS_TOKEN"] = nil
+        environment["TERM"] = "xterm-256color"
+        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
+        environment["PGPASSFILE"] = directory.appending(path: "pgpass").path
+        environment["PGSSLMODE"] = "require"
+        environment["PGCONNECT_TIMEOUT"] = "10"
+        environment["PGAPPNAME"] = "Joyboy Ops"
+        terminal.startProcess(executable: psql, args: Psql.arguments(for: c), environment: environment.map { "\($0.key)=\($0.value)" })
         phase = .running
     }
 
@@ -135,8 +179,11 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
         cleanUp()
         // ssh uses 255 for its own failures; anything else is just the last command's exit code.
         // SwiftTerm hands over the raw wait status, where that code sits in the high byte.
-        let failed = exitCode.map { $0 == 255 || ($0 >> 8) & 0xff == 255 } ?? false
-        phase = .ended(failed ? "SSH couldn’t connect, or lost the connection. The reason is in the terminal above." : nil)
+        // psql uses 2 for a lost or refused connection.
+        let failure: Int32 = kind == .ssh ? 255 : 2
+        let failed = exitCode.map { $0 == failure || ($0 >> 8) & 0xff == failure } ?? false
+        let tool = kind == .ssh ? "SSH" : "psql"
+        phase = .ended(failed ? "\(tool) couldn’t connect, or lost the connection. The reason is in the terminal above." : nil)
     }
 }
 

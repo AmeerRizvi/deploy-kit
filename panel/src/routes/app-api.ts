@@ -85,7 +85,7 @@ export function appApi(cfg: Config, store: Store, ds: DeployStore, devices: Devi
         hostKeyPinned: s.hostKeys !== "",
         deployAccess: deployKeys.has(s.id),
         admin: admins.get(s.id) ?? null,
-        apps, projects,
+        projects,
       };
     });
   }

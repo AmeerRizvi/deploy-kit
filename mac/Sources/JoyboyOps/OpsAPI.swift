@@ -86,4 +86,14 @@ struct OpsAPI {
         let _: Empty = try await call("PUT", "servers/\(id)/host-keys", body: ["host": host, "knownHosts": knownHosts])
     }
     func forgetHostKeys(_ id: String) async throws -> Server { (try await call("DELETE", "servers/\(id)/host-keys") as ServerBody).server }
+
+    func addProject(_ server: String, _ fields: ProjectFields) async throws -> Server {
+        (try await call("POST", "servers/\(server)/entries", body: fields) as ServerBody).server
+    }
+    func updateProject(_ server: String, entry: String, _ fields: ProjectFields) async throws -> Server {
+        (try await call("PUT", "servers/\(server)/entries/\(entry)", body: fields) as ServerBody).server
+    }
+    func removeProject(_ server: String, entry: String) async throws -> Server {
+        (try await call("DELETE", "servers/\(server)/entries/\(entry)") as ServerBody).server
+    }
 }

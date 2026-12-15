@@ -86,7 +86,7 @@ describe("Mac sign-in", () => {
 describe("servers", () => {
   test("add, edit and remove", async () => {
     const s = await add("box-1");
-    expect(s).toMatchObject({ name: "box-1", admin: null, deployAccess: false, hostKeyPinned: false, apps: [] });
+    expect(s).toMatchObject({ name: "box-1", admin: null, deployAccess: false, hostKeyPinned: false, projects: [] });
     const r = await api("PUT", `/servers/${s.id}`, { name: "box-one", host: "203.0.113.10", arch: "arm64", note: "hi" });
     expect(r.json.server).toMatchObject({ name: "box-one", host: "203.0.113.10", arch: "arm64", note: "hi" });
     expect((await api("DELETE", `/servers/${s.id}`)).status).toBe(200);
@@ -102,7 +102,7 @@ describe("servers", () => {
     const app = await t.store.createApp("busy-api", "a/b", "ameer");
     await new DeployStore(t.store.sql).saveSettings(app, { kind: "container", workflow: "d.yml", deployRef: "", serverId: s.id }, "ameer");
     expect((await api("DELETE", `/servers/${s.id}`)).json.error).toContain("busy-api");
-    expect((await api("GET", "/servers")).json.servers.find((x: any) => x.id === s.id).apps[0].name).toBe("busy-api");
+    expect((await api("GET", "/servers")).json.servers.find((x: any) => x.id === s.id).projects[0].app).toBe("busy-api");
   });
 });
 

@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     /// The last refresh failed. Servers already on screen stay there.
     @Published private(set) var offline: String?
     @Published private(set) var liveIDs: Set<String> = []
-    @Published var selection: String?
+    /// A server's id, or `AppModel.map` for the server map.
+    @Published var selection: String? = AppModel.map
+    static let map = "map"
     @Published var error: String?
     @Published var panelAddress: String
 
@@ -78,7 +80,7 @@ final class AppModel: ObservableObject {
         servers = []
         loaded = false
         offline = nil
-        selection = nil
+        selection = Self.map
         account = .signedOut
     }
 
@@ -109,7 +111,7 @@ final class AppModel: ObservableObject {
         for old in servers where !(fresh.first { $0.id == old.id }?.sameConnection(as: old) ?? false) { dropSession(old.id) }
         if servers != fresh { servers = fresh }
         loaded = true
-        if selection == nil || !fresh.contains(where: { $0.id == selection }) { selection = fresh.first?.id }
+        if selection != Self.map && !fresh.contains(where: { $0.id == selection }) { selection = Self.map }
     }
 
     private func put(_ server: Server) {
@@ -134,6 +136,29 @@ final class AppModel: ObservableObject {
             expired()
             throw error
         }
+    }
+
+    /// Saves the notebook alone, on top of the server as it is now.
+    func saveNotebook(_ server: Server, _ text: String) async -> Bool {
+        var fields = ServerFields(server)
+        fields.notebook = text
+        var saved = false
+        await attempt { self.put(try await self.api.update(server.id, fields)); saved = true }
+        return saved
+    }
+
+    /// Throws so the sheet stays open with the message.
+    func saveProject(server: String, entry: String?, _ fields: ProjectFields) async throws {
+        do {
+            if let entry { put(try await api.updateProject(server, entry: entry, fields)) } else { put(try await api.addProject(server, fields)) }
+        } catch let error as APIError where error.status == 401 {
+            expired()
+            throw error
+        }
+    }
+
+    func removeProject(server: String, entry: String) async {
+        await attempt { self.put(try await self.api.removeProject(server, entry: entry)) }
     }
 
     func remove(_ server: Server) async { await attempt { try await self.api.remove(server.id); self.apply(self.servers.filter { $0.id != server.id }) } }

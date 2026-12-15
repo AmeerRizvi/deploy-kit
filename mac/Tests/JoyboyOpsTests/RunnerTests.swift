@@ -64,4 +64,13 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(r.status, 0)
         XCTAssertEqual(r.output, "a; rm -rf / $HOME\n")
     }
+
+    func testProtectedFolders() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        XCTAssertTrue(RunnerControl.isProtected(home.appending(path: "Documents/RUNNERS/WABRIDGE")))
+        XCTAssertTrue(RunnerControl.isProtected(home.appending(path: "Desktop/x")))
+        XCTAssertFalse(RunnerControl.isProtected(home.appending(path: "Runners/joyboy-ae")))
+        XCTAssertFalse(RunnerControl.isProtected(home.appending(path: "DocumentsArchive/x")))
+        XCTAssertFalse(RunnerControl.isProtected(RunnerControl.home))
+    }
 }

@@ -134,6 +134,18 @@ enum Shell {
 }
 
 enum RunnerControl {
+    /// Where new runners go. Outside Documents, Desktop and Downloads, which macOS keeps
+    /// background services out of.
+    static let home = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Runners", directoryHint: .isDirectory)
+
+    /// Folders macOS's privacy protection hides from launchd services.
+    static func isProtected(_ folder: URL) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let path = folder.standardizedFileURL.path
+        return ["Documents", "Desktop", "Downloads"].contains { path == "\(home)/\($0)" || path.hasPrefix("\(home)/\($0)/") }
+            || path.hasPrefix("\(home)/Library/Mobile Documents/")
+    }
+
     /// One `launchctl list` for all runners: label → PID (nil when loaded but not running).
     static func services() async -> [String: Int32?] {
         let out = await Shell.run("/bin/launchctl", ["list"]).output
@@ -191,6 +203,9 @@ enum RunnerControl {
     // MARK: Actions — all through the runner's own scripts
 
     static func installService(_ runner: LocalRunner) async throws {
+        guard !isProtected(runner.folder) else {
+            throw APIError(status: 0, message: "macOS doesn’t let background services read \(runner.folder.deletingLastPathComponent().path). Move this runner into \(home.path) first, or add a new one there.")
+        }
         try check(await Shell.run(runner.folder.appending(path: "svc.sh").path, ["install"], in: runner.folder))
         try check(await Shell.run(runner.folder.appending(path: "svc.sh").path, ["start"], in: runner.folder))
     }
@@ -232,6 +247,7 @@ enum RunnerControl {
     /// Sets up a new runner folder from a runner package already on this Mac, registers it, and
     /// installs it as a service. `log` receives the scripts' output as it goes.
     static func create(parent: URL, folderName: String, scope: String, name: String, token: String, package: URL) async throws -> LocalRunner {
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let folder = parent.appending(path: folderName, directoryHint: .isDirectory)
         guard !FileManager.default.fileExists(atPath: folder.path) else { throw APIError(status: 0, message: "\(folderName) already exists in \(parent.path).") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

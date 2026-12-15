@@ -113,7 +113,7 @@ final class AppModel: ObservableObject {
         for old in servers where !(fresh.first { $0.id == old.id }?.sameConnection(as: old) ?? false) { dropSession(old.id) }
         if servers != fresh { servers = fresh }
         loaded = true
-        if selection != Self.map && !fresh.contains(where: { $0.id == selection }) { selection = Self.map }
+        if selection != Self.map && selection != Self.runners && !fresh.contains(where: { $0.id == selection }) { selection = Self.map }
     }
 
     private func put(_ server: Server) {

@@ -36,15 +36,18 @@ final class RunnerStore: ObservableObject {
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Documents/RUNNERS").path
     }
 
+    /// An extra folder to show, such as old runners still waiting to be moved.
     var parent: URL { URL(filePath: (parentPath as NSString).expandingTildeInPath, directoryHint: .isDirectory) }
+    /// Every folder shown: where new runners go, then the extra one.
+    var folders: [URL] { [RunnerControl.home] + (parent.standardizedFileURL == RunnerControl.home.standardizedFileURL ? [] : [parent]) }
     var onlineCount: Int { rows.filter { $0.status.running }.count }
 
     /// Local state every call; GitHub at most once a minute unless forced.
     func refresh(github force: Bool = false) async {
         // Folder and log reads stay off the main thread: the first one can wait on macOS's
         // permission prompt for the Documents folder.
-        let parent = self.parent
-        let runners = await Task.detached { LocalRunner.scan(parent) }.value
+        let folders = self.folders
+        let runners = await Task.detached { folders.flatMap(LocalRunner.scan) }.value
         async let services = RunnerControl.services()
         async let listeners = RunnerControl.listeners()
         let (svc, lis) = await (services, listeners)
@@ -107,12 +110,13 @@ final class RunnerStore: ObservableObject {
         working.insert("new")
         defer { working.remove("new") }
         do {
-            guard let package = RunnerControl.package(in: parent) else {
-                throw APIError(status: 0, message: "No runner package (actions-runner-osx-arm64-*.tar.gz) was found in \(parent.path).")
+            let folders = self.folders
+            guard let package = await Task.detached(operation: { folders.lazy.compactMap(RunnerControl.package).first }).value else {
+                throw APIError(status: 0, message: "No runner package (actions-runner-osx-arm64-*.tar.gz) was found in \(folders.map(\.path).joined(separator: " or ")).")
             }
             let trimmed = pastedToken.trimmingCharacters(in: .whitespacesAndNewlines)
             let token = trimmed.isEmpty ? try await RunnerControl.token(scope: scope, purpose: "registration") : trimmed
-            _ = try await RunnerControl.create(parent: parent, folderName: folderName, scope: scope, name: name, token: token, package: package)
+            _ = try await RunnerControl.create(parent: RunnerControl.home, folderName: folderName, scope: scope, name: name, token: token, package: package)
             await refresh(github: true)
             return true
         } catch {
@@ -150,7 +154,7 @@ struct RunnersView: View {
                 }
                 .frame(maxWidth: 360, maxHeight: .infinity)
             } else if store.rows.isEmpty {
-                ContentUnavailableView("No runners in this folder", systemImage: "shippingbox", description: Text(store.parent.path))
+                ContentUnavailableView("No runners in this folder", systemImage: "shippingbox", description: Text(store.folders.map(\.path).joined(separator: "\n")))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
@@ -195,11 +199,11 @@ struct RunnersView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Runners").font(.system(size: 22, weight: .semibold))
-                Text("\(store.onlineCount) of \(store.rows.count) running · \(store.parent.path)")
+                Text("\(store.onlineCount) of \(store.rows.count) running · new runners go in \(RunnerControl.home.path)")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
-            Button { choose() } label: { Image(systemName: "folder") }.buttonStyle(QuietButton()).help("Choose the runners folder").accessibilityLabel("Choose the runners folder")
+            Button { choose() } label: { Image(systemName: "folder") }.buttonStyle(QuietButton()).help("Also show runners from another folder").accessibilityLabel("Also show runners from another folder")
             Button { Task { await store.refresh(github: true) } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(QuietButton()).help("Refresh").accessibilityLabel("Refresh runners")
             Button("Add Runner") { adding = true }.buttonStyle(PrimaryButton())
         }
@@ -265,7 +269,7 @@ private struct RunnerRow: View {
                 Divider()
                 Button("Remove from GitHub…", role: .destructive) { unregister() }
             } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28, height: 24)
                 .accessibilityLabel("More for \(row.runner.folderName)")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -315,7 +319,7 @@ private struct AddRunnerSheet: View {
                 TextField("Organisation or owner/repo", text: $scope, prompt: Text("joyboy-ae"))
                     .onChange(of: scope) {
                         let base = cleanScope.split(separator: "/").last.map(String.init) ?? ""
-                        if !editedFolder { folderName = base.uppercased() }
+                        if !editedFolder { folderName = cleanScope.replacingOccurrences(of: "/", with: "-") }
                         if !editedName { name = base.isEmpty ? "" : "mac-studio-\(base.lowercased())" }
                     }
                 TextField("Folder", text: Binding(get: { folderName }, set: { folderName = $0; editedFolder = true }))
@@ -323,7 +327,7 @@ private struct AddRunnerSheet: View {
                 SecureField("Registration token (optional)", text: $token)
             }
             .formStyle(.grouped).scrollDisabled(true)
-            Text("Leave the token empty to get one through your GitHub CLI login. Organisations need it to have the admin:org scope. The runner gets the labels self-hosted, macOS, ARM64 and joyboy-ops, and is installed as a background service.")
+            Text("Leave the token empty to get one through your GitHub CLI login. Organisations need it to have the admin:org scope. The runner gets the labels self-hosted, macOS, ARM64 and joyboy-ops, and is installed as a background service in \(RunnerControl.home.path).")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 if store.working.contains("new") { ProgressView().controlSize(.small); Text("Setting up…").font(.system(size: 12)).foregroundStyle(Theme.muted) }

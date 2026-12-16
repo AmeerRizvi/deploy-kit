@@ -30,6 +30,9 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runner) }}
     environment: production
     timeout-minutes: 40
+    env:
+      # Keep headless registry login out of the macOS Keychain.
+      DOCKER_CONFIG: ${{ runner.temp }}/ops-docker-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:
       contents: read
       packages: write
@@ -114,4 +117,4 @@ jobs:
         run: bun .ops/scripts/ops-run.ts deploy-static
       - name: Remove temporary credentials and files
         if: always()
-        run: rm -rf .ops-runtime "$RUNNER_TEMP/ops-ssh" "$RUNNER_TEMP/ops-site.tgz"
+        run: rm -rf .ops-runtime "$RUNNER_TEMP/ops-ssh" "$RUNNER_TEMP/ops-site.tgz" "$DOCKER_CONFIG"

@@ -22,6 +22,11 @@ Files are kept under `mac/dist/releases/<version>/` locally and
 `/opt/ops-downloads/releases/<version>/` on the server. Signing keys and passwords
 are never included in the release upload. Do not commit DMGs to Git.
 
+Development app bundles live in `mac/dist/build.noindex/`; release staging uses
+temporary `.noindex` folders and unregisters temporary app bundles when finished.
+This keeps build copies out of macOS app search. Install the DMG's app into
+`/Applications` and eject the DMG after installing.
+
 Options:
 
 ```sh

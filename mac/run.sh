@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "Ops.app" for this Mac into dist/ and opens it.
+# Builds "Ops.app" into a folder excluded from Spotlight and opens it.
 #   ./run.sh             debug build, then open
 #   ./run.sh --release   optimised build
 #   ./run.sh --no-open   build only
@@ -19,7 +19,7 @@ done
 swift build --build-system native -c $config
 bin=$(swift build --build-system native -c $config --show-bin-path)
 
-app="dist/Ops.app"
+app="dist/build.noindex/Ops.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Ops" "$app/Contents/MacOS/"

@@ -1,5 +1,6 @@
 """Local macOS releases. Signing credentials stay in the login Keychain."""
 import argparse
+from contextlib import contextmanager
 import datetime as dt
 import hashlib
 import html
@@ -20,6 +21,23 @@ import uuid
 MAC = Path(__file__).resolve().parent
 TEAM = "G5C5MA4XSS"
 IDENTITY = f"Developer ID Application: JOYBOY TECHNOLOGIES FZC LLC ({TEAM})"
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+
+def unregister_app(path):
+    # Gatekeeper can register temporary bundles. Keep them out of app search.
+    subprocess.run([LSREGISTER, "-u", str(path)], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=False)
+
+
+@contextmanager
+def release_workspace():
+    with tempfile.TemporaryDirectory(prefix="ops-release-", suffix=".noindex") as temp:
+        work = Path(temp)
+        try:
+            yield work
+        finally:
+            unregister_app(work / "image/Ops.app")
 
 
 def run(*args, cwd=MAC, capture=False, **kwargs):
@@ -115,6 +133,7 @@ def inspect(dmg, version, work):
         architectures = run("lipo", "-archs", app / "Contents/MacOS/Ops", capture=True).split()
         return info, architectures
     finally:
+        unregister_app(mount / "Ops.app")
         run("hdiutil", "detach", mount)
 
 
@@ -231,8 +250,7 @@ def main():
     except FileExistsError:
         raise ValueError(f"Another local release is running. If it stopped unexpectedly, remove {lock}")
     try:
-        with tempfile.TemporaryDirectory(prefix="ops-release-") as temp:
-            work = Path(temp)
+        with release_workspace() as work:
             dmg = args.publish_existing.resolve() if args.publish_existing else build(args.version, number, work, profile)
             info, architectures = inspect(dmg, args.version, work)
             sha = digest(dmg)

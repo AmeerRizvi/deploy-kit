@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Keep headless registry login out of the macOS Keychain.
-      DOCKER_CONFIG: ${{ runner.temp }}/ops-docker-${{ github.run_id }}-${{ github.run_attempt }}
+      DOCKER_CONFIG: /tmp/ops-docker-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:
       contents: read
       packages: write

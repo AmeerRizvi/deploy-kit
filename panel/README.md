@@ -28,12 +28,14 @@ For public hosting, point `ops.joyboy.work` at the server and put Caddy in front
 the loopback port instead. Set `PANEL_URL=https://ops.joyboy.work`, keep
 `PANEL_DEV_LOGIN` unset, and limit `ALLOWED_GITHUB_LOGINS` to your GitHub username.
 
-```caddy
-ops.joyboy.work {
-    encode zstd gzip
-    reverse_proxy 127.0.0.1:8080
-}
-```
+Use [Caddyfile](Caddyfile) for the panel proxy and public Mac downloads. Install it
+as `/etc/caddy/deploy-panel.caddy`, import it from the main Caddyfile, validate the
+full configuration and reload Caddy. The downloads are served directly from
+`/opt/ops-downloads`, independently of the panel container.
+
+The sign-in page and signed-in portal offer **Download Ops for Mac** at
+`/download/mac`. `/download` shows the current version and release notes.
+See [the Mac release guide](../mac/README.md) for the one-command release process.
 
 On Linux, Compose file secrets retain their host permissions. The container runs
 as `bun` (UID 1000); give that user read access to mounted keys, for example

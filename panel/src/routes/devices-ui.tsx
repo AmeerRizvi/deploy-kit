@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { requireUser, type Env } from "../auth";
 import type { Config } from "../config";
 import { IDLE_DAYS, type DeviceStore } from "../device-store";
-import { Card, Empty, Layout, PageHead, when } from "./layout";
+import { Card, DownloadMacButton, Empty, Layout, PageHead, when } from "./layout";
 
 /** The Mac app's own URL scheme: the only place a sign-in code is ever sent. */
 export const APP_SCHEME = "ops";
@@ -50,7 +50,7 @@ export function devicesUi(cfg: Config, devices: DeviceStore) {
     const list = await devices.list(c.get("user"));
     return c.html(
       <Layout title="Macs" user={c.get("user")} nav="devices">
-        <PageHead title="Macs" sub={`Macs signed in to Ops. One unused for ${IDLE_DAYS} days has to sign in again.`} />
+        <PageHead title="Macs" sub={`Macs signed in to Ops. One unused for ${IDLE_DAYS} days has to sign in again.`}><DownloadMacButton /></PageHead>
         <Card flush>
           {list.length === 0 ? <Empty title="No Macs connected">Open the Mac app and choose Sign in.</Empty> : (
             <div class="table-scroll"><table>

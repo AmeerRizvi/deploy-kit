@@ -221,6 +221,27 @@ const closeIcon = svg(<path d="M18 6 6 18M6 6l12 12" />);
 const checkIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>);
 const alertIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></>);
 const infoIcon = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>);
+const downloadIcon = svg(<><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5" /></>);
+
+export function DownloadMacButton() {
+  return <a class="btn" href="/download/mac">{downloadIcon}Download Ops for Mac</a>;
+}
+
+export function LoginPage() {
+  return <html lang="en">
+    <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Sign in · Ops</title><style dangerouslySetInnerHTML={{ __html: css }} /></head>
+    <body><main style="max-width:480px;padding-top:12vh">
+      <div class="card"><div class="card-body">
+        <h1>Ops</h1><p class="sub">Your projects, servers, and deployments.</p>
+        <div class="actions" style="margin-top:24px"><a class="btn primary" href="/auth/github">Sign in with GitHub</a></div>
+        <hr style="border-top-width:1px;margin:24px 0" />
+        <h2>Ops for Mac</h2><p class="sub">Manage your infrastructure from your Mac.</p>
+        <div class="actions" style="margin-top:16px"><DownloadMacButton /></div>
+        <p class="hint">Apple Silicon · macOS 14 or later. <a href="/download">Version and release notes</a></p>
+      </div></div>
+    </main></body>
+  </html>;
+}
 
 export type Nav = keyof typeof icons;
 
@@ -262,6 +283,7 @@ export function Layout(props: { title: string; user: string; children: Child; re
               </nav>
             </div>
             <div class="sb-foot">
+              <a class="sb-item" href="/download/mac">{downloadIcon}<span>Download Ops for Mac</span></a>
               <div class="user">
                 <span class="avatar" aria-hidden="true">{props.user.slice(0, 1)}</span>
                 <span class="who"><b>{props.user}</b><small>GitHub</small></span>

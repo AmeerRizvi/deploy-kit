@@ -1,0 +1,34 @@
+# Direct downloads stay available independently of the panel container.
+ops.joyboy.work {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    header Cache-Control "no-store"
+
+    handle /download/mac {
+        root * /opt/ops-downloads/current
+        rewrite * /Ops.dmg
+        header Content-Disposition "attachment; filename=Ops.dmg"
+        header Content-Type application/x-apple-diskimage
+        header X-Content-Type-Options nosniff
+        file_server
+    }
+    handle /download {
+        root * /opt/ops-downloads/current
+        rewrite * /index.html
+        header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+        file_server
+    }
+    handle /download/mac.json {
+        root * /opt/ops-downloads/current
+        rewrite * /release.json
+        file_server
+    }
+    handle_path /downloads/mac/* {
+        root * /opt/ops-downloads/releases
+        header X-Content-Type-Options nosniff
+        file_server
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8080
+    }
+}

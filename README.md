@@ -10,6 +10,7 @@ settings and secrets, encrypted. GitHub keeps only the code.
 | `scripts/ops-run.ts` | Builds static sites and deploys over SSH from the runner |
 | `scripts/remote-*.sh` | Run on the server: Compose rollout with health check and rollback, or atomic static release switch |
 | `panel/` | Ops itself: UI, API, encrypted store, deploy buttons, audit log. See [panel/README.md](panel/README.md). |
+| `mac/` | The native Mac app. One-command signed releases and portal downloads: [mac/README.md](mac/README.md). |
 
 ## How a deploy works
 

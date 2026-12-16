@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import type { Config } from "./config";
 import type { Store } from "./store";
+import { LoginPage } from "./routes/layout";
 
 const SESSION = "panel_session";
 const STATE = "panel_oauth_state";
@@ -70,6 +71,11 @@ export function authRoutes(cfg: Config, store: Store, fetchImpl: typeof fetch = 
   const r = new Hono();
 
   r.get("/login", (c) => {
+    if (cfg.devLogin) return c.redirect("/auth/dev");
+    return c.html(LoginPage());
+  });
+
+  r.get("/auth/github", (c) => {
     if (cfg.devLogin) return c.redirect("/auth/dev");
     const state = crypto.randomUUID();
     setCookie(c, STATE, state, cookieOpts(cfg, 600));

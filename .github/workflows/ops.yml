@@ -1,4 +1,4 @@
-name: deploy-kit / Ops
+name: Ops
 on:
   workflow_call:
     inputs:
@@ -38,12 +38,12 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
-          repository: AmeerRizvi/deploy-kit
+          repository: AmeerRizvi/ops
           ref: ${{ inputs.kit-ref }}
-          path: .deploy-kit
+          path: .ops
           persist-credentials: false
       - id: config
-        uses: ./.deploy-kit/actions/ops-config
+        uses: ./.ops/actions/ops-config
         with:
           panel-url: ${{ inputs.panel-url }}
           app: ${{ inputs.app }}
@@ -89,9 +89,9 @@ jobs:
         if: fromJSON(steps.config.outputs.profile).kind == 'static' && !inputs.rollback
         env:
           OPS_FILE: ${{ steps.config.outputs.file }}
-        run: bun .deploy-kit/scripts/ops-run.ts build-static
+        run: bun .ops/scripts/ops-run.ts build-static
       - id: access
-        uses: ./.deploy-kit/actions/ops-config
+        uses: ./.ops/actions/ops-config
         with:
           panel-url: ${{ inputs.panel-url }}
           app: ${{ inputs.app }}
@@ -104,14 +104,14 @@ jobs:
           OPS_IMAGE: ${{ steps.image.outputs.image }}
           OPS_APP: ${{ inputs.app }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun .deploy-kit/scripts/ops-run.ts deploy-container
+        run: bun .ops/scripts/ops-run.ts deploy-container
       - name: Deploy static app
         if: fromJSON(steps.config.outputs.profile).kind == 'static'
         env:
           OPS_FILE: ${{ steps.access.outputs.file }}
           OPS_APP: ${{ inputs.app }}
           OPS_ROLLBACK: ${{ inputs.rollback }}
-        run: bun .deploy-kit/scripts/ops-run.ts deploy-static
+        run: bun .ops/scripts/ops-run.ts deploy-static
       - name: Remove temporary credentials and files
         if: always()
-        run: rm -rf .deploy-kit-runtime "$RUNNER_TEMP/ops-ssh" "$RUNNER_TEMP/ops-site.tgz"
+        run: rm -rf .ops-runtime "$RUNNER_TEMP/ops-ssh" "$RUNNER_TEMP/ops-site.tgz"

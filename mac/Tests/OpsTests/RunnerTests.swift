@@ -1,5 +1,5 @@
 import XCTest
-@testable import JoyboyOps
+@testable import Ops
 
 final class RunnerTests: XCTestCase {
     private func folder(_ runner: String, svc: String? = nil) throws -> URL {
@@ -13,21 +13,21 @@ final class RunnerTests: XCTestCase {
     }
 
     func testReadsRepositoryRunnerWithByteOrderMark() throws {
-        let dir = try folder(#"{"agentName":"ameermacstudios-Mac-Studio","gitHubUrl":"https://github.com/joyboy-ae/wabridge","workFolder":"_work"}"#,
-                             svc: "#!/bin/bash\n\nSVC_NAME=\"actions.runner.joyboy-ae-wabridge.ameermacstudios-Mac-Studio\"\nSVC_NAME=${SVC_NAME// /_}\n")
+        let dir = try folder(#"{"agentName":"ameermacstudios-Mac-Studio","gitHubUrl":"https://github.com/acme/wabridge","workFolder":"_work"}"#,
+                             svc: "#!/bin/bash\n\nSVC_NAME=\"actions.runner.acme-wabridge.ameermacstudios-Mac-Studio\"\nSVC_NAME=${SVC_NAME// /_}\n")
         let r = try XCTUnwrap(LocalRunner.read(dir))
-        XCTAssertEqual(r.scope, "joyboy-ae/wabridge")
+        XCTAssertEqual(r.scope, "acme/wabridge")
         XCTAssertFalse(r.isOrganisation)
-        XCTAssertEqual(r.serviceLabel, "actions.runner.joyboy-ae-wabridge.ameermacstudios-Mac-Studio")
-        XCTAssertEqual(r.settingsURL?.absoluteString, "https://github.com/joyboy-ae/wabridge/settings/actions/runners")
+        XCTAssertEqual(r.serviceLabel, "actions.runner.acme-wabridge.ameermacstudios-Mac-Studio")
+        XCTAssertEqual(r.settingsURL?.absoluteString, "https://github.com/acme/wabridge/settings/actions/runners")
     }
 
     func testReadsOrganisationRunnerWithoutSvcScript() throws {
-        let dir = try folder(#"{"agentName":"mac studio joyboy","gitHubUrl":"https://github.com/joyboy-ae"}"#)
+        let dir = try folder(#"{"agentName":"mac studio ops","gitHubUrl":"https://github.com/acme"}"#)
         let r = try XCTUnwrap(LocalRunner.read(dir))
         XCTAssertTrue(r.isOrganisation)
-        XCTAssertEqual(r.serviceLabel, "actions.runner.joyboy-ae.mac_studio_joyboy")
-        XCTAssertEqual(r.settingsURL?.absoluteString, "https://github.com/organizations/joyboy-ae/settings/actions/runners")
+        XCTAssertEqual(r.serviceLabel, "actions.runner.acme.mac_studio_ops")
+        XCTAssertEqual(r.settingsURL?.absoluteString, "https://github.com/organizations/acme/settings/actions/runners")
     }
 
     func testIgnoresFoldersThatAreNotRunners() throws {
@@ -69,7 +69,7 @@ final class RunnerTests: XCTestCase {
         let home = FileManager.default.homeDirectoryForCurrentUser
         XCTAssertTrue(RunnerControl.isProtected(home.appending(path: "Documents/RUNNERS/WABRIDGE")))
         XCTAssertTrue(RunnerControl.isProtected(home.appending(path: "Desktop/x")))
-        XCTAssertFalse(RunnerControl.isProtected(home.appending(path: "Runners/joyboy-ae")))
+        XCTAssertFalse(RunnerControl.isProtected(home.appending(path: "Runners/acme")))
         XCTAssertFalse(RunnerControl.isProtected(home.appending(path: "DocumentsArchive/x")))
         XCTAssertFalse(RunnerControl.isProtected(RunnerControl.home))
     }

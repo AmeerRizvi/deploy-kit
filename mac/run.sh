@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "Joyboy Ops.app" for this Mac into dist/ and opens it.
+# Builds "Ops.app" for this Mac into dist/ and opens it.
 #   ./run.sh             debug build, then open
 #   ./run.sh --release   optimised build
 #   ./run.sh --no-open   build only
@@ -19,10 +19,10 @@ done
 swift build --build-system native -c $config
 bin=$(swift build --build-system native -c $config --show-bin-path)
 
-app="dist/Joyboy Ops.app"
+app="dist/Ops.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/JoyboyOps" "$app/Contents/MacOS/"
+cp "$bin/Ops" "$app/Contents/MacOS/"
 cp Packaging/Info.plist "$app/Contents/"
 cp Packaging/AppIcon.icns "$app/Contents/Resources/"
 for bundle in "$bin"/*.bundle(N); do cp -R "$bundle" "$app/Contents/Resources/"; done

@@ -12,7 +12,7 @@ import { fakeGithub, freshDb, testConfig } from "./helpers";
 const port = Number(process.env.DEMO_PORT ?? 8090);
 const db = await freshDb();
 const store = await Store.open(db.url, randomBytes(32));
-const gh = fakeGithubApi({ owners: ["joyboy-ae", "digidoy-fr", "AmeerRizvi"] });
+const gh = fakeGithubApi({ owners: ["acme", "digidoy-fr", "AmeerRizvi"] });
 const cfg = { ...testConfig(), publicUrl: `http://localhost:${port}`, githubApp: { appId: gh.appId, privateKeyPem: gh.privateKeyPem, apiUrl: "https://api.github.test" } };
 const oidc = await fakeGithub(cfg.publicUrl);
 const { app, deploys } = createPanel({ cfg, store, verify: oidc.verify, githubFetch: gh.fetchImpl });
@@ -33,9 +33,9 @@ await ds.addServer("azure-pg", "demo-pg.postgres.database.azure.com", "amd64", "
 const servers = await ds.listServers();
 const sid = (n: string) => servers.find((s) => s.name === n)!.id;
 for (const [name, repo, kind, workflow, server] of [
-  ["wabridge-api", "joyboy-ae/wabridge", "container", "deploy-backend.yml", "contabo-1"],
-  ["wabridge-web", "joyboy-ae/wabridge", "static", "deploy-frontend.yml", "contabo-1"],
-  ["playpool-backend", "joyboy-ae/playdesk", "container", "playpool-backend.yml", "oracle-arm"],
+  ["wabridge-api", "acme/wabridge", "container", "deploy-backend.yml", "contabo-1"],
+  ["wabridge-web", "acme/wabridge", "static", "deploy-frontend.yml", "contabo-1"],
+  ["playpool-backend", "acme/playdesk", "container", "playpool-backend.yml", "oracle-arm"],
   ["digiplus-backend", "digidoy-fr/digiplus-store", "container", "deploy-backend.yml", "contabo-1"],
 ] as const) {
   const a = await store.createApp(name, repo, "demo");
@@ -44,9 +44,9 @@ for (const [name, repo, kind, workflow, server] of [
 }
 
 // Hand-written projects: one describes an Ops app, the rest are things Ops doesn't deploy.
-await ds.addEntry(sid("contabo-1"), { name: "WaBridge API", environment: "Production", location: "https://api.wabridge.test", notes: "Container on :8080 behind Caddy.", repo: "joyboy-ae/wabridge", app: "wabridge-api" }, "demo");
+await ds.addEntry(sid("contabo-1"), { name: "WaBridge API", environment: "Production", location: "https://api.wabridge.test", notes: "Container on :8080 behind Caddy.", repo: "acme/wabridge", app: "wabridge-api" }, "demo");
 await ds.addEntry(sid("contabo-1"), { name: "Legacy CMS", environment: "Deprecated", location: "/opt/legacy-cms", notes: "PHP 7, retire in Q1.", repo: "", app: "" }, "demo");
-await ds.addEntry(sid("oracle-arm"), { name: "Status page", environment: "Production", location: "https://status.joyboy.test", notes: "", repo: "", app: "" }, "demo");
+await ds.addEntry(sid("oracle-arm"), { name: "Status page", environment: "Production", location: "https://status.example.test", notes: "", repo: "", app: "" }, "demo");
 const pg = (await ds.listServers()).find((s) => s.name === "azure-pg")!.id;
 for (const name of ["playpool", "digiplus", "wabridge"]) {
   await ds.addEntry(pg, { name: `${name} database`, environment: "Production", location: `postgres://…/${name}`, notes: "", repo: "", app: "" }, "demo");

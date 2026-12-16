@@ -6,7 +6,7 @@ import Security
 /// The device token, one per panel address.
 enum TokenStore {
     private static func query(_ panel: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "joyboy-ops", kSecAttrAccount as String: panel.absoluteString]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "ops", kSecAttrAccount as String: panel.absoluteString]
     }
     static func read(_ panel: URL) -> String? {
         var query = query(panel)
@@ -41,7 +41,7 @@ enum PKCE {
 /// Opens the panel in the browser, where you log in with GitHub and approve this Mac.
 @MainActor
 final class BrowserSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
-    nonisolated static let scheme = "joyboy-ops"
+    nonisolated static let scheme = "ops"
     private var session: ASWebAuthenticationSession?
 
     func start(panel: URL) async throws -> OpsAPI.SignedIn {

@@ -42,9 +42,9 @@ runs:
         token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$aud" | jq -er .value)
         echo "::add-mask::$token"
         umask 077
-        mkdir -p .deploy-kit-runtime
-        chmod 700 .deploy-kit-runtime
-        file=".deploy-kit-runtime/ops-$OPS_PHASE.json"
+        mkdir -p .ops-runtime
+        chmod 700 .ops-runtime
+        file=".ops-runtime/ops-$OPS_PHASE.json"
         touch "$file"; chmod 600 "$file"
         body=$(jq -nc --arg app "$OPS_APP" --arg phase "$OPS_PHASE" --arg hash "$OPS_HASH" '{app:$app,phase:$phase,configHash:$hash}')
         code=$(curl -sS --retry 3 --retry-all-errors -o "$file" -w '%{http_code}' -X POST "${OPS_URL%/}/api/v1/deployment" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body")

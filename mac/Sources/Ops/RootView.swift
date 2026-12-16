@@ -18,7 +18,7 @@ struct RootView: View {
             if case let .signedIn(login) = model.account { console(login) } else { SignInView() }
         }
         .background(Theme.background)
-        .alert("Joyboy Ops", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("Ops", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
@@ -39,7 +39,6 @@ struct RootView: View {
                         Label("No servers yet", systemImage: "server.rack")
                     } description: { Text("Servers you add here also appear in Ops on the web.") } actions: {
                         Button("Add server") { editor = .init(server: nil) }.buttonStyle(PrimaryButton())
-                        Button("Import from ops-v2") { model.showingImport = true }.buttonStyle(QuietButton())
                     }
                 } else if let offline = model.offline {
                     ContentUnavailableView {
@@ -53,7 +52,6 @@ struct RootView: View {
             .background(Theme.background)
             .ignoresSafeArea(edges: .top)
         }
-        .sheet(isPresented: $model.showingImport) { ImportSheet() }
         .sheet(item: $editor) { ServerEditor(server: $0.server, addingLogin: $0.addingLogin) }
         // Restarts when the app comes forward, so data is fresh the moment you look at it.
         .task(id: scenePhase) {
@@ -112,7 +110,6 @@ struct RootView: View {
                 HStack {
                     ActionMenu(items: {
                         [.link("Open Ops on the web", model.panel),
-                         .action("Import from ops-v2…") { model.showingImport = true },
                          .divider,
                          .action("Sign Out") { Task { await model.signOut() } }]
                     }) {
@@ -140,7 +137,7 @@ struct SignInView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
-            Text("Joyboy Ops").font(.system(size: 24, weight: .semibold))
+            Text("Ops").font(.system(size: 24, weight: .semibold))
             Text("Your servers, from the same Ops you deploy with.").foregroundStyle(Theme.muted)
             if model.account == .signingIn {
                 ProgressView().controlSize(.small).padding(.top, 10)

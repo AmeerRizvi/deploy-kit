@@ -38,10 +38,10 @@ describe("UI", () => {
   });
 
   test("create app gives it a prod env bound to the repo's production environment", async () => {
-    const r = await form("/apps", { name: "wabridge-api", repo: "joyboy-ae/wabridge" });
+    const r = await form("/apps", { name: "wabridge-api", repo: "acme/wabridge" });
     expect(r.headers.get("location")).toStartWith("/apps/wabridge-api");
     const page = await (await req("/apps/wabridge-api")).text();
-    expect(page).toContain("repo:joyboy-ae/wabridge:environment:production");
+    expect(page).toContain("repo:acme/wabridge:environment:production");
   });
 
   test("invalid input comes back as a message, not a crash", async () => {

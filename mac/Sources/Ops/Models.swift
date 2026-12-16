@@ -80,7 +80,7 @@ struct Project: Codable, Hashable, Identifiable {
         [name, app ?? "", environment, location, repo].contains { $0.localizedCaseInsensitiveContains(search) }
     }
 
-    /// Two-letter badge, like ops-v2's avatars without the images.
+    /// Two-letter badge for the server list.
 
     struct Deploy: Codable, Hashable {
         let kind: String

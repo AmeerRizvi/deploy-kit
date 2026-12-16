@@ -6,7 +6,7 @@ import { IDLE_DAYS, type DeviceStore } from "../device-store";
 import { Card, Empty, Layout, PageHead, when } from "./layout";
 
 /** The Mac app's own URL scheme: the only place a sign-in code is ever sent. */
-export const APP_SCHEME = "joyboy-ops";
+export const APP_SCHEME = "ops";
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 const connectParams = (get: (k: string) => unknown) => {

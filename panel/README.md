@@ -22,7 +22,7 @@ Fill in `panel.env`, then put `POSTGRES_PASSWORD=...` in `.env` and start it:
 docker compose up -d --build
 ```
 
-Expose it on your tailnet only, e.g. `tailscale serve --bg 8080`. Set `PANEL_URL` to that address. It is also the OIDC audience deploy-kit asks GitHub for.
+Expose it on your tailnet only, e.g. `tailscale serve --bg 8080`. Set `PANEL_URL` to that address. It is also the OIDC audience the deploy workflow asks GitHub for.
 
 For public hosting, point `ops.joyboy.work` at the server and put Caddy in front of
 the loopback port instead. Set `PANEL_URL=https://ops.joyboy.work`, keep

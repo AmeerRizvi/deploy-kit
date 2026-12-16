@@ -1,4 +1,4 @@
-# deploy-kit
+# Ops
 
 One way to deploy every app, driven by **Ops**: a small self-hosted panel that holds each app's
 settings and secrets, encrypted. GitHub keeps only the code.
@@ -31,7 +31,7 @@ build and deploy, so an edit in Ops mid-run makes the run restart instead of mix
 2. **In Ops:** Add app (name, repo, type, server, workflow file). Fill in Deployment settings and the `prod` values.
    Access lists take the exact immutable OIDC subject, e.g. `repo:owner@<id>/repo@<id>:environment:production`.
    Static sites only get public build values (`VITE_`, `PUBLIC_`, `NEXT_PUBLIC_`).
-3. **In the repo:** a workflow that calls deploy-kit, on the main branch:
+3. **In the repo:** a workflow that calls the Ops deploy workflow, on the main branch:
 
 ```yaml
 name: Deploy API
@@ -44,7 +44,7 @@ permissions: { contents: read }
 jobs:
   deploy:
     permissions: { contents: read, packages: write, id-token: write }
-    uses: AmeerRizvi/deploy-kit/.github/workflows/ops.yml@v1
+    uses: AmeerRizvi/ops/.github/workflows/ops.yml@v1
     with:
       app: myapp-api
       panel-url: https://ops.joyboy.work

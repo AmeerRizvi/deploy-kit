@@ -35,7 +35,7 @@ export function StuckAlert(props: { d: Deploy; repo: string }) {
           {d.status === "waiting"
             ? <li>The production environment needs a reviewer to approve the run in GitHub.</li>
             : <>
-                <li>The runner for this job is offline. deploy-kit runs on the self-hosted Mac (labels <code>self-hosted, macOS, ARM64</code>); check it's started.</li>
+                <li>The runner for this job is offline. Deploys run on the self-hosted Mac (labels <code>self-hosted, macOS, ARM64</code>); check it's started.</li>
                 <li>The runner is busy with another job: it runs one at a time.</li>
                 <li>Another deploy of this app is still running: deploys of one app wait in line.</li>
                 <li>GitHub Actions is degraded, or the account hit its Actions limit.</li>

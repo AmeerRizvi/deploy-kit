@@ -53,7 +53,7 @@ describe("Mac sign-in", () => {
   });
   test("the code goes only to the app, works once, and needs the right verifier", async () => {
     const url = await approve();
-    expect(url.protocol).toBe("joyboy-ops:");
+    expect(url.protocol).toBe("ops:");
     expect(url.searchParams.get("state")).toBe(state);
     const code = url.searchParams.get("code");
     expect((await api("POST", "/devices/token", { code, verifier: "wrong" }, "")).status).toBe(400);

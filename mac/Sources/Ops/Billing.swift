@@ -8,7 +8,7 @@ enum BillingCycle: String, Codable, CaseIterable, Hashable {
     var dateLabel: String { self == .fixed ? "Expires" : "Renews" }
 }
 
-/// What a server costs and when it renews or runs out. Same rules as ops-v2.
+/// What a server costs and when it renews or runs out.
 struct Billing: Codable, Hashable {
     var cycle: BillingCycle
     var account: String

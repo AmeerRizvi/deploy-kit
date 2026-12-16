@@ -18,7 +18,6 @@ final class AppModel: ObservableObject {
     static let runners = "runners"
     @Published var error: String?
     @Published var panelAddress: String
-    @Published var showingImport = false
 
     private(set) var panel: URL
     private var token: String?
@@ -162,53 +161,6 @@ final class AppModel: ObservableObject {
 
     func removeProject(server: String, entry: String) async {
         await attempt { self.put(try await self.api.removeProject(server, entry: entry)) }
-    }
-
-    // MARK: Import from ops-v2
-
-    struct ImportResult: Identifiable {
-        let id: String
-        let name: String
-        let done: [String]
-        let failed: String?
-    }
-
-    /// One server at a time, so a failure stops only that server. Running it again only adds what's missing.
-    func runImport(_ items: [ImportItem]) async -> [ImportResult] {
-        var results: [ImportResult] = []
-        for item in items where item.included {
-            var done: [String] = [], failed: String?
-            do {
-                var serverID: String
-                switch item.target {
-                case .create:
-                    serverID = try await api.add(item.fields).id
-                    done.append("added")
-                case .merge(let server):
-                    serverID = server.id
-                    if item.fillsDetails { _ = try await api.update(server.id, item.fields); done.append("filled in details") }
-                }
-                if let admin = item.admin {
-                    _ = try await api.setAdmin(serverID, admin)
-                    dropSession(serverID)
-                    done.append("login saved")
-                }
-                var added = 0
-                for project in item.projects {
-                    _ = try await api.addProject(serverID, project)
-                    added += 1
-                }
-                if added > 0 { done.append("\(added) project\(added == 1 ? "" : "s")") }
-            } catch let error as APIError where error.status == 401 {
-                expired()
-                return results + [ImportResult(id: item.id, name: item.name, done: done, failed: error.message)]
-            } catch {
-                failed = error.localizedDescription
-            }
-            results.append(ImportResult(id: item.id, name: item.name, done: done, failed: failed))
-        }
-        await refresh()
-        return results
     }
 
     func remove(_ server: Server) async { await attempt { try await self.api.remove(server.id); self.apply(self.servers.filter { $0.id != server.id }) } }

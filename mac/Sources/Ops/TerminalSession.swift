@@ -61,7 +61,7 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
     private var pinTask: Task<Void, Never>?
     private var stopping = false
     private var kind = ServerKind.ssh
-    private static let directoryPrefix = "joyboy-ops-ssh-"
+    private static let directoryPrefix = "ops-ssh-"
 
     override init() {
         super.init()
@@ -123,7 +123,7 @@ final class TerminalSession: NSObject, ObservableObject, @MainActor LocalProcess
         environment["PGPASSFILE"] = directory.appending(path: "pgpass").path
         environment["PGSSLMODE"] = "require"
         environment["PGCONNECT_TIMEOUT"] = "10"
-        environment["PGAPPNAME"] = "Joyboy Ops"
+        environment["PGAPPNAME"] = "Ops"
         terminal.startProcess(executable: psql, args: Psql.arguments(for: c), environment: environment.map { "\($0.key)=\($0.value)" })
         phase = .running
     }

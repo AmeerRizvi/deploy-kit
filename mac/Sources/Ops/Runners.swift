@@ -8,7 +8,7 @@ struct LocalRunner: Identifiable, Hashable {
     let folder: URL
     /// The name GitHub shows.
     let name: String
-    /// An organisation ("joyboy-ae") or a repository ("AmeerRizvi/pestout").
+    /// An organisation ("acme") or a repository ("AmeerRizvi/pestout").
     let scope: String
     /// The launchd label svc.sh uses, fixed when the runner was configured.
     let serviceLabel: String
@@ -56,7 +56,7 @@ struct RunnerStatus: Hashable {
 
     var serviceInstalled = false
     var servicePID: Int32?
-    /// A listener started some other way, such as from ops-v2's window.
+    /// A listener started some other way, such as from a Terminal window.
     var manualPID: Int32?
     var activity = Activity.unknown
     var lastLine: String?
@@ -255,7 +255,7 @@ enum RunnerControl {
             try check(await Shell.run("/usr/bin/tar", ["xzf", package.path], in: folder))
             try check(await Shell.run(folder.appending(path: "config.sh").path, [
                 "--unattended", "--url", "https://github.com/\(scope)", "--token", token,
-                "--name", name, "--work", "_work", "--labels", "joyboy-ops",
+                "--name", name, "--work", "_work", "--labels", "ops",
             ], in: folder))
         } catch {
             // Nothing registered: leave no half-made folder behind.

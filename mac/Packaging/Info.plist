@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDisplayName</key><string>Joyboy Ops</string>
-	<key>CFBundleName</key><string>Joyboy Ops</string>
-	<key>CFBundleExecutable</key><string>JoyboyOps</string>
+	<key>CFBundleDisplayName</key><string>Ops</string>
+	<key>CFBundleName</key><string>Ops</string>
+	<key>CFBundleExecutable</key><string>Ops</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>work.joyboy.ops</string>
 	<key>CFBundlePackageType</key><string>APPL</string>

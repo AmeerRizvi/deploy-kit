@@ -1,12 +1,12 @@
 import {beforeAll,afterAll,expect,test} from 'bun:test';import {generateKeyPairSync} from 'node:crypto';
 import {setup} from './helpers';import {DeployStore} from '../src/deploy-store';import {defaultProfile} from '../src/deployment-config';
 let t:Awaited<ReturnType<typeof setup>>;let app:any;let server:any;let key:string;let cookie:string;
-const sub='repo:joyboy-ae@123/wabridge@456:environment:production';
-const claims=()=>({...t.gh.job('joyboy-ae/wabridge'),sub,workflow_ref:'joyboy-ae/wabridge/.github/workflows/deploy-backend.yml@refs/heads/main'});
+const sub='repo:acme@123/wabridge@456:environment:production';
+const claims=()=>({...t.gh.job('acme/wabridge'),sub,workflow_ref:'acme/wabridge/.github/workflows/deploy-backend.yml@refs/heads/main'});
 async function request(phase:string,configHash?:string,override:Record<string,unknown>={}){return t.app.request('http://localhost:8080/api/v1/deployment',{method:'POST',headers:{authorization:`Bearer ${await t.gh.token({...claims(),...override})}`,'content-type':'application/json'},body:JSON.stringify({app:'api',phase,configHash})});}
 beforeAll(async()=>{
  t=await setup();cookie=(await t.app.request('http://localhost:8080/auth/dev')).headers.get('set-cookie')!.split(';')[0]!;
- app=await t.store.createApp('api','joyboy-ae/wabridge','ameer');
+ app=await t.store.createApp('api','acme/wabridge','ameer');
  const ds=new DeployStore(t.store.sql);await ds.addServer('server','203.0.113.10','amd64','','ameer');[server]=await ds.listServers();
  await ds.saveSettings(app,{kind:'container',workflow:'deploy-backend.yml',deployRef:'main',serverId:server.id},'ameer');
  for(const env of ['prod','deploy'])await t.store.upsertEnv(app,env,[sub],'ameer');
@@ -23,7 +23,7 @@ test('build phase excludes runtime secrets and SSH access; deploy is pinned to i
  const rows=await t.store.sql`select * from server_access`;expect(JSON.stringify(rows)).not.toContain(key);expect(JSON.stringify(rows)).not.toContain('AAAATEST');
 });
 test('SSH access requires exact repository identity, environment, and assigned workflow on main',async()=>{
- for(const override of [{repository:'other/repo'},{sub:sub.replace('@456','@999')},{sub:sub.replace('production','staging')},{workflow_ref:'joyboy-ae/wabridge/.github/workflows/other.yml@refs/heads/main'},{workflow_ref:claims().workflow_ref.replace('main','untrusted')}, {workflow_ref:undefined}])expect((await request('build',undefined,override)).status).toBe(403);
+ for(const override of [{repository:'other/repo'},{sub:sub.replace('@456','@999')},{sub:sub.replace('production','staging')},{workflow_ref:'acme/wabridge/.github/workflows/other.yml@refs/heads/main'},{workflow_ref:claims().workflow_ref.replace('main','untrusted')}, {workflow_ref:undefined}])expect((await request('build',undefined,override)).status).toBe(403);
 });
 test('missing, garbage and wrong-audience tokens get 401',async()=>{
  const post=(auth?:string)=>t.app.request('http://localhost:8080/api/v1/deployment',{method:'POST',headers:{'content-type':'application/json',...(auth?{authorization:auth}:{})},body:JSON.stringify({app:'api',phase:'build'})});
@@ -32,10 +32,10 @@ test('missing, garbage and wrong-audience tokens get 401',async()=>{
  expect((await post(`Bearer ${await t.gh.token(claims(),{aud:'https://someone-else.example'})}`)).status).toBe(401);
 });
 test('an unknown app and another repository get the same refusal, and owner or repo ID changes are refused',async()=>{
- const other=await request('build',undefined,{repository:'joyboy-ae/evil'});
+ const other=await request('build',undefined,{repository:'acme/evil'});
  const unknown=await t.app.request('http://localhost:8080/api/v1/deployment',{method:'POST',headers:{authorization:`Bearer ${await t.gh.token(claims())}`,'content-type':'application/json'},body:JSON.stringify({app:'nope',phase:'build'})});
  expect(other.status).toBe(403);expect(unknown.status).toBe(403);expect(await other.text()).toBe(await unknown.text());
- for(const wrong of [sub.replace('@123','@999'),'repo:joyboy-ae/wabridge:environment:production'])expect((await request('build',undefined,{sub:wrong})).status).toBe(403);
+ for(const wrong of [sub.replace('@123','@999'),'repo:acme/wabridge:environment:production'])expect((await request('build',undefined,{sub:wrong})).status).toBe(403);
 });
 test('fetches and denials are audited, and values never land in the audit log',async()=>{
  const rows=(await t.store.sql`select action, detail from audit`) as any[];

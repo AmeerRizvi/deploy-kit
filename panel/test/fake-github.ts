@@ -15,7 +15,7 @@ export function fakeGithubApi(opts: { appId?: string; owners?: string[] } = {}) 
     privateKeyEncoding: { type: "pkcs1", format: "pem" }, // what GitHub hands you
     publicKeyEncoding: { type: "spki", format: "pem" },
   });
-  const installs = (opts.owners ?? ["joyboy-ae"]).map((login, i) => ({ id: 100 + i, account: { login } }));
+  const installs = (opts.owners ?? ["acme"]).map((login, i) => ({ id: 100 + i, account: { login } }));
   const runs: FakeRun[] = [];
   const dispatches: { repo: string; workflow: string; ref: string; inputs: Record<string, string> }[] = [];
   const state = { mode: "details" as "details" | "204" | "404" | "422", nextRun: 9000, tokenCalls: 0 };

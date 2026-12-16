@@ -81,14 +81,14 @@ final class RunnerStore: ObservableObject {
         await refresh(github: true)
     }
 
-    /// Moves a runner started elsewhere (such as ops-v2's window) into a launchd service.
+    /// Moves a runner started elsewhere (such as a Terminal window) into a launchd service.
     func makeService(_ row: Row) async {
         await perform(row) { runner in
             if let pid = row.status.manualPID {
                 RunnerControl.interrupt(pid: pid)
                 // The listener ends its GitHub session before it exits; give it time.
                 for _ in 0..<40 where kill(pid, 0) == 0 { try await Task.sleep(for: .milliseconds(250)) }
-                guard kill(pid, 0) != 0 else { throw APIError(status: 0, message: "The running copy didn’t stop. Stop it in ops-v2, then try again.") }
+                guard kill(pid, 0) != 0 else { throw APIError(status: 0, message: "The running copy didn’t stop. Stop it where it was started, then try again.") }
             }
             try await RunnerControl.installService(runner)
         }
@@ -151,7 +151,7 @@ struct RunnersView: View {
             if !store.loaded {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Reading runners… If macOS asks to let Joyboy Ops open your Documents folder, allow it.")
+                    Text("Reading runners… If macOS asks to let Ops open your Documents folder, allow it.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: 360, maxHeight: .infinity)
@@ -317,7 +317,7 @@ private struct AddRunnerSheet: View {
             Text("An organisation runner takes jobs from every repository in it. Personal accounts need one runner per repository (owner/repo).")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             Form {
-                TextField("Organisation or owner/repo", text: $scope, prompt: Text("joyboy-ae"))
+                TextField("Organisation or owner/repo", text: $scope, prompt: Text("acme"))
                     .onChange(of: scope) {
                         let base = cleanScope.split(separator: "/").last.map(String.init) ?? ""
                         if !editedFolder { folderName = cleanScope.replacingOccurrences(of: "/", with: "-") }
@@ -328,7 +328,7 @@ private struct AddRunnerSheet: View {
                 SecureField("Registration token (optional)", text: $token)
             }
             .formStyle(.grouped).scrollDisabled(true)
-            Text("Leave the token empty to get one through your GitHub CLI login. Organisations need it to have the admin:org scope. The runner gets the labels self-hosted, macOS, ARM64 and joyboy-ops, and is installed as a background service in \(RunnerControl.home.path).")
+            Text("Leave the token empty to get one through your GitHub CLI login. Organisations need it to have the admin:org scope. The runner gets the labels self-hosted, macOS, ARM64 and ops, and is installed as a background service in \(RunnerControl.home.path).")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 if store.working.contains("new") { ProgressView().controlSize(.small); Text("Setting up…").font(.system(size: 12)).foregroundStyle(Theme.muted) }

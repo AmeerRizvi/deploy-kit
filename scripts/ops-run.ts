@@ -26,12 +26,12 @@ if(mode==='build-static'){
   await writeFile(config,`Host target\n HostName ${s.host}\n User ${s.user}\n Port ${s.port}\n IdentityFile ${JSON.stringify(join(dir,'key'))}\n IdentitiesOnly yes\n UserKnownHostsFile ${JSON.stringify(join(dir,'known_hosts'))}\n StrictHostKeyChecking yes\n BatchMode yes\n ServerAliveInterval 15\n ServerAliveCountMax 8\n`,{mode:0o600});
   await ssh('true');
   if(mode==='deploy-static'){
-   if(process.env.OPS_ROLLBACK==='true')await ssh(`bash -s -- rollback ${q(p.remoteDir)}`,await Bun.file('.deploy-kit/scripts/remote-static.sh').text());
+   if(process.env.OPS_ROLLBACK==='true')await ssh(`bash -s -- rollback ${q(p.remoteDir)}`,await Bun.file('.ops/scripts/remote-static.sh').text());
    else{
     const id=`${process.env.GITHUB_SHA}-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
     const archive=`/tmp/ops-${process.env.OPS_APP}-${id}.tgz`;
     await run(['scp','-F',config,'-q',join(process.env.RUNNER_TEMP!,'ops-site.tgz'),`target:${archive}`]);
-    await ssh(`bash -s -- activate ${q(p.remoteDir)} ${q(id)} ${q(archive)} ${p.keepReleases}`,await Bun.file('.deploy-kit/scripts/remote-static.sh').text());
+    await ssh(`bash -s -- activate ${q(p.remoteDir)} ${q(id)} ${q(archive)} ${p.keepReleases}`,await Bun.file('.ops/scripts/remote-static.sh').text());
    }
   }else if(mode==='deploy-container'){
    const image=process.env.OPS_IMAGE!;
@@ -51,7 +51,7 @@ if(mode==='build-static'){
      await run(['bash','-euo','pipefail','-c',`docker save ${q(image)} | gzip -1 | ssh -F ${q(config)} target 'gzip -dc | docker load -q'`]);
     }
    }finally{await ssh(`rm -rf -- ${q(registry)}`);}
-   await ssh(`bash -s -- ${q(p.remoteDir)} ${q(image)} ${q(p.service)} ${p.healthTimeout} ${q(p.migrateCommand||'-')} ${q(process.env.GITHUB_SHA!)}`,await Bun.file('.deploy-kit/scripts/remote-container.sh').text());
+   await ssh(`bash -s -- ${q(p.remoteDir)} ${q(image)} ${q(p.service)} ${p.healthTimeout} ${q(p.migrateCommand||'-')} ${q(process.env.GITHUB_SHA!)}`,await Bun.file('.ops/scripts/remote-container.sh').text());
   }else throw new Error('Unknown deployment mode');
  }finally{await rm(dir,{recursive:true,force:true});}
 }

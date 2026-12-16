@@ -21,7 +21,7 @@ function AddAppSheet(props: { servers: { id: string; name: string; arch: string 
     <Sheet id="add-app" title="Add app" sub="One deployable part of a repository: an API, a site, a worker." action="/apps" submit="Add app">
       <div class="fields">
         <div class="field"><label>Name</label><input name="name" placeholder="wabridge-api" required pattern="[a-z0-9][a-z0-9._\-]*" /></div>
-        <div class="field"><label>GitHub repository</label><input name="repo" class="mono" placeholder="joyboy-ae/wabridge" value={props.repo ?? ""} required /></div>
+        <div class="field"><label>GitHub repository</label><input name="repo" class="mono" placeholder="acme/wabridge" value={props.repo ?? ""} required /></div>
         <div class="field">
           <label>Type</label>
           <select name="kind"><option value="container">Container</option><option value="static">Static site</option></select>

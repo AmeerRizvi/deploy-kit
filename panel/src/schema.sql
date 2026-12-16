@@ -11,7 +11,7 @@ create table if not exists app_envs (
   app_id            uuid not null references apps(id) on delete cascade,
   name              text not null check (name ~ '^[a-z0-9][a-z0-9_-]*$'),
   -- JSON array of GitHub OIDC `sub` patterns allowed to read this env, e.g.
-  -- ["repo:joyboy-ae/wabridge:environment:production"]. `*` matches any run of characters.
+  -- ["repo:acme/wabridge:environment:production"]. `*` matches any run of characters.
   allowed_subjects  text not null default '[]',
   primary key (app_id, name)
 );

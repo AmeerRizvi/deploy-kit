@@ -5,7 +5,7 @@ let cookie: string;
 beforeAll(async()=>{
  t=await setup();
  cookie=(await t.app.request('http://localhost:8080/auth/dev')).headers.get('set-cookie')!.split(';')[0]!;
- for(const [name,repo] of [['wabridge-api','joyboy-ae/wabridge'],['wabridge-web','Joyboy-ae/WaBridge'],['other-api','other/wabridge']]) {
+ for(const [name,repo] of [['wabridge-api','acme/wabridge'],['wabridge-web','Acme/WaBridge'],['other-api','other/wabridge']]) {
   const app=await t.store.createApp(name!,repo!,'ameer');
   await t.store.upsertEnv(app,'prod',[`repo:${repo}:environment:production`],'ameer');
  }
@@ -19,22 +19,22 @@ test('dashboard groups monorepo apps into projects without mixing owners',async(
  expect(html).toContain('<h1>Projects</h1>');
  expect(html.match(/>Open project</g)?.length).toBe(2);
  expect(html).toContain('2 apps');
- expect(html).toContain('/projects/joyboy-ae/wabridge');
+ expect(html).toContain('/projects/acme/wabridge');
  expect(html).toContain('/projects/other/wabridge');
  expect(html).not.toContain('private-production-value');
 });
 test('project page lists only its apps and links their environment and repository workflows',async()=>{
- const html=await(await req('/projects/JOYBOY-AE/WABRIDGE')).text();
+ const html=await(await req('/projects/ACME/WABRIDGE')).text();
  expect(html).toContain('wabridge-api'); expect(html).toContain('wabridge-web');
  expect(html).not.toContain('other-api');
  expect(html).toContain('/apps/wabridge-api?env=prod');
- expect(html).toContain('https://github.com/joyboy-ae/wabridge/actions');
+ expect(html).toContain('https://github.com/acme/wabridge/actions');
  expect(html).not.toContain('private-production-value');
  expect((await req('/projects/missing/repo')).status).toBe(404);
 });
 test('project pages require sign-in and adding an app keeps the selected repository',async()=>{
- const r=await t.app.request('http://localhost:8080/projects/joyboy-ae/wabridge');
+ const r=await t.app.request('http://localhost:8080/projects/acme/wabridge');
  expect(r.status).toBe(302); expect(r.headers.get('location')).toBe('/login');
- const html=await(await req('/?repo=joyboy-ae%2Fwabridge')).text();
- expect(html).toContain('value="joyboy-ae/wabridge"');
+ const html=await(await req('/?repo=acme%2Fwabridge')).text();
+ expect(html).toContain('value="acme/wabridge"');
 });

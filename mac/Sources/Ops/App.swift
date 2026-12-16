@@ -1,13 +1,13 @@
 import SwiftUI
 
 @main
-struct JoyboyOpsApp: App {
+struct OpsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @StateObject private var runners = RunnerStore()
 
     var body: some Scene {
-        Window("Joyboy Ops", id: "main") {
+        Window("Ops", id: "main") {
             RootView()
                 .environmentObject(model)
                 .environmentObject(runners)
@@ -21,8 +21,6 @@ struct JoyboyOpsApp: App {
         .commands {
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { Task { await model.refresh() } }.keyboardShortcut("r")
-                Button("Import from ops-v2…") { model.showingImport = true }
-                    .disabled({ if case .signedIn = model.account { false } else { true } }())
             }
         }
     }

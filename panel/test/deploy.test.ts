@@ -14,7 +14,7 @@ const flash = (r: Response) => decodeURIComponent(r.headers.get("location") ?? "
 const lastDeploy = async () => (await t.store.sql`select * from deploys order by id desc limit 1`)[0];
 
 beforeAll(async () => {
-  gh = fakeGithubApi({ owners: ["joyboy-ae", "AmeerRizvi"] });
+  gh = fakeGithubApi({ owners: ["acme", "AmeerRizvi"] });
   t = await setup({
     githubApp: { appId: gh.appId, privateKeyPem: gh.privateKeyPem, apiUrl: "https://api.github.test" },
     githubFetch: gh.fetchImpl,
@@ -32,7 +32,7 @@ describe("servers and app setup", () => {
     expect(flash(await form("/servers", { name: "contabo-1", host: "203.0.113.10", arch: "amd64", note: "test" }))).toContain("ok=Added");
     expect(flash(await form("/servers", { name: "bad", host: "x", arch: "sparc" }))).toContain("err=Chip");
     const [server] = await t.store.sql`select id from servers where name = 'contabo-1'`;
-    await form("/apps", { name: "wabridge-api", repo: "joyboy-ae/wabridge", kind: "container", workflow: "deploy-backend.yml", serverId: server.id });
+    await form("/apps", { name: "wabridge-api", repo: "acme/wabridge", kind: "container", workflow: "deploy-backend.yml", serverId: server.id });
     const home = await (await req("/")).text();
     expect(home).toContain("contabo-1");
     expect(home).toContain("amd64");
@@ -51,7 +51,7 @@ describe("deploying", () => {
   test("Deploy dispatches the workflow on the default branch and records the run", async () => {
     const r = await form("/apps/wabridge-api/deploy", { ref: "" });
     expect(flash(r)).toContain("ok=Deploy #");
-    expect(gh.dispatches.at(-1)).toEqual({ repo: "joyboy-ae/wabridge", workflow: "deploy-backend.yml", ref: "main", inputs: {} });
+    expect(gh.dispatches.at(-1)).toEqual({ repo: "acme/wabridge", workflow: "deploy-backend.yml", ref: "main", inputs: {} });
     const d = await lastDeploy();
     expect(d.status).toBe("queued");
     expect(Number(d.run_id)).toBe(gh.runs.at(-1)!.id);
@@ -149,7 +149,7 @@ describe("deploying", () => {
 
 describe("static sites", () => {
   test("Roll back sends rollback=true; Redeploy is container-only", async () => {
-    await form("/apps", { name: "wabridge-web", repo: "joyboy-ae/wabridge", kind: "static", workflow: "deploy-frontend.yml", serverId: "" });
+    await form("/apps", { name: "wabridge-web", repo: "acme/wabridge", kind: "static", workflow: "deploy-frontend.yml", serverId: "" });
     expect(await (await req("/apps/wabridge-web")).text()).toContain("Roll back one release");
     await form("/apps/wabridge-web/rollback");
     expect(gh.dispatches.at(-1)).toMatchObject({ workflow: "deploy-frontend.yml", inputs: { rollback: "true" } });

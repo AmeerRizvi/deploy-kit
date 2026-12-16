@@ -4,11 +4,27 @@ ops.joyboy.work {
     header Strict-Transport-Security "max-age=31536000"
     header Cache-Control "no-store"
 
+    # The latest DMG, by redirect, so the saved file is named with its version.
     handle /download/mac {
         root * /opt/ops-downloads/current
-        rewrite * /Ops.dmg
-        header Content-Disposition "attachment; filename=Ops.dmg"
-        header Content-Type application/x-apple-diskimage
+        @versioned file /Ops-*.dmg
+        handle @versioned {
+            redir * /download/mac{file_match.relative} 302
+        }
+        # Releases from before versioned file names.
+        handle {
+            rewrite * /Ops.dmg
+            header Content-Disposition "attachment; filename=Ops.dmg"
+            header Content-Type application/x-apple-diskimage
+            header X-Content-Type-Options nosniff
+            file_server
+        }
+    }
+    handle_path /download/mac/* {
+        root * /opt/ops-downloads/current
+        @dmg path /Ops-*.dmg
+        header @dmg Content-Disposition attachment
+        header @dmg Content-Type application/x-apple-diskimage
         header X-Content-Type-Options nosniff
         file_server
     }

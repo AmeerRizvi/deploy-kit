@@ -24,6 +24,11 @@ IDENTITY = f"Developer ID Application: JOYBOY TECHNOLOGIES FZC LLC ({TEAM})"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 
+def dmg_name(version):
+    """Downloads carry their version, so saved copies are easy to tell apart."""
+    return f"Ops-{version}.dmg"
+
+
 def unregister_app(path):
     # Gatekeeper can register temporary bundles. Keep them out of app search.
     subprocess.run([LSREGISTER, "-u", str(path)], stdout=subprocess.DEVNULL,
@@ -108,7 +113,7 @@ def build(version, number, work, profile):
     run("xcrun", "stapler", "staple", app)
     signature(app, app=True)
     (stage / "Applications").symlink_to("/Applications")
-    dmg = work / "Ops.dmg"
+    dmg = work / dmg_name(version)
     run("hdiutil", "create", "-volname", "Ops", "-srcfolder", stage,
         "-format", "UDZO", dmg)
     run("codesign", "--timestamp", "--sign", identity, dmg)
@@ -140,6 +145,7 @@ def inspect(dmg, version, work):
 def release_page(meta):
     version = html.escape(meta["version"])
     base = f"/downloads/mac/{version}"
+    dmg = html.escape(dmg_name(meta["version"]))
     notes = html.escape(meta["notes"])
     platform = "Apple Silicon" if meta["architectures"] == ["arm64"] else ", ".join(meta["architectures"])
     return f"""<!doctype html>
@@ -151,7 +157,7 @@ main{{max-width:520px;margin:10vh auto;padding:32px}}h1{{font-size:32px;letter-s
 a{{color:inherit}}pre{{white-space:pre-wrap;font:inherit;line-height:1.6}}code{{font-size:12px;overflow-wrap:anywhere}}hr{{border:0;border-top:1px solid light-dark(#ddd,#333);margin:28px 0}}
 </style></head><body><main><a href="/">← Ops portal</a><h1>Ops for Mac</h1>
 <p class="muted">Version {version} · {meta['sizeBytes'] / 1_000_000:.1f} MB<br>{html.escape(platform)} · macOS {html.escape(meta['minimumOS'])} or later</p>
-<a class="button" href="{base}/Ops.dmg">Download Ops for Mac</a>
+<a class="button" href="{base}/{dmg}">Download Ops {version} for Mac</a>
 <p>Open the DMG and drag Ops into Applications.</p>
 <p class="muted">Signed by JOYBOY TECHNOLOGIES FZC LLC and notarized by Apple.</p>
 <hr><h2>Release notes</h2><pre>{notes}</pre>
@@ -162,7 +168,7 @@ a{{color:inherit}}pre{{white-space:pre-wrap;font:inherit;line-height:1.6}}code{{
 # The lock serializes publishes. Only a verified, complete directory can become current.
 PUBLISH = r'''
 set -eu
-root=$1; version=$2; expected=$3; nonce=$4
+root=$1; version=$2; expected=$3; nonce=$4; dmg=$5
 mkdir -p "$root/releases"
 if ! mkdir "$root/.publish-lock"; then echo 'Another release is publishing; retry later.' >&2; exit 1; fi
 stage="$root/.incoming-$nonce"
@@ -172,12 +178,12 @@ mkdir "$stage"
 tar -xzf - -C "$stage"
 cd "$stage"
 sha256sum -c SHA256SUMS
-test "$(sha256sum Ops.dmg | cut -d ' ' -f 1)" = "$expected"
+test "$(sha256sum "$dmg" | cut -d ' ' -f 1)" = "$expected"
 chmod 755 "$root" "$root/releases" "$stage"
 chmod 644 "$stage"/*
 destination="$root/releases/$version"
 if [ -e "$destination" ]; then
-    test "$(sha256sum "$destination/Ops.dmg" | cut -d ' ' -f 1)" = "$expected" || {
+    test "$(sha256sum "$destination/$dmg" | cut -d ' ' -f 1)" = "$expected" || {
         echo 'This version already exists with different contents. Choose a new version.' >&2; exit 1;
     }
 else
@@ -204,14 +210,15 @@ def publish(folder, meta, host, root, public_url, work):
         raise ValueError("OPS_RELEASE_DIR must be an absolute directory without spaces or '..'")
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=15", host]
     # Send the script as a quoted command; stdin carries only the release archive.
-    command = shlex.join(["sh", "-c", PUBLISH, "ops-publish", root, meta["version"], meta["sha256"], uuid.uuid4().hex])
+    name = dmg_name(meta["version"])
+    command = shlex.join(["sh", "-c", PUBLISH, "ops-publish", root, meta["version"], meta["sha256"], uuid.uuid4().hex, name])
     archive = work / "release.tgz"
     with tarfile.open(archive, "w:gz") as tar:
-        for name in ("Ops.dmg", "SHA256SUMS", "release.json", "index.html"):
-            tar.add(folder / name, arcname=name)
+        for file in (name, "SHA256SUMS", "release.json", "index.html"):
+            tar.add(folder / file, arcname=file)
     with archive.open("rb") as source:
         run(*ssh, command, stdin=source)
-    url = f"{public_url}/downloads/mac/{meta['version']}/Ops.dmg"
+    url = f"{public_url}/downloads/mac/{meta['version']}/{name}"
     print("Checking the published download over HTTPS…", flush=True)
     with urllib.request.urlopen(url, timeout=120) as response:
         if hashlib.file_digest(response, "sha256").hexdigest() != meta["sha256"]:
@@ -219,6 +226,10 @@ def publish(folder, meta, host, root, public_url, work):
     with urllib.request.urlopen(f"{public_url}/download/mac.json", timeout=30) as response:
         if json.load(response)["sha256"] != meta["sha256"]:
             raise ValueError("Latest release metadata does not match")
+    # The latest link redirects to the versioned file name.
+    latest = urllib.request.urlopen(urllib.request.Request(f"{public_url}/download/mac", method="HEAD"), timeout=30)
+    if not latest.url.endswith(f"/{name}"):
+        raise ValueError(f"/download/mac ends at {latest.url}, not {name}; check the Caddy configuration")
     print(f"Published and verified: {public_url}/download/mac\nRelease details: {public_url}/download")
 
 
@@ -255,20 +266,21 @@ def main():
             info, architectures = inspect(dmg, args.version, work)
             sha = digest(dmg)
             folder = dist / "releases" / args.version
-            if (folder / "Ops.dmg").exists() and digest(folder / "Ops.dmg") != sha:
+            local = folder / dmg_name(args.version)
+            if local.exists() and digest(local) != sha:
                 raise ValueError("A different local release already uses this version; choose a new version")
             folder.mkdir(parents=True, exist_ok=True)
-            if dmg != folder / "Ops.dmg":
-                shutil.copy2(dmg, folder / "Ops.dmg")
+            if dmg != local:
+                shutil.copy2(dmg, local)
             meta = {"version": args.version, "build": info["CFBundleVersion"],
                     "sizeBytes": dmg.stat().st_size, "sha256": sha, "architectures": architectures,
                     "minimumOS": info["LSMinimumSystemVersion"], "notes": notes,
                     "publishedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
-                    "download": f"/downloads/mac/{args.version}/Ops.dmg"}
+                    "download": f"/downloads/mac/{args.version}/{local.name}"}
             (folder / "release.json").write_text(json.dumps(meta, indent=2) + "\n")
-            (folder / "SHA256SUMS").write_text(f"{sha}  Ops.dmg\n")
+            (folder / "SHA256SUMS").write_text(f"{sha}  {local.name}\n")
             (folder / "index.html").write_text(release_page(meta))
-            print(f"Verified release: {folder / 'Ops.dmg'}", flush=True)
+            print(f"Verified release: {local}", flush=True)
             if not args.no_publish:
                 publish(folder, meta, os.environ.get("OPS_RELEASE_HOST", "ops"),
                         os.environ.get("OPS_RELEASE_DIR", "/opt/ops-downloads"), public_url, work)

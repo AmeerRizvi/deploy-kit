@@ -11,6 +11,8 @@ struct MapInspector: View {
     let editProject: (Server, Project?) -> Void
     @EnvironmentObject private var model: AppModel
     @State private var confirmingRemove = false
+    /// The copy button that was just used, so it can say "Copied".
+    @State private var copied: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,9 +32,8 @@ struct MapInspector: View {
                 .padding(.horizontal, 16).padding(.bottom, 16)
             }
         }
-        .background(Theme.panel, in: .rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line) }
-        .shadow(color: .black.opacity(0.6), radius: 18, y: 6)
+        .glass(in: .rect(cornerRadius: 20), tint: 0.45)
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
     }
 
     // MARK: Server
@@ -47,13 +48,13 @@ struct MapInspector: View {
                     .buttonStyle(PrimaryButton())
             }
             Button("Open") { model.selection = server.id }.buttonStyle(QuietButton())
-            Spacer()
-            ActionMenu.more("More") {
-                var items: [MenuItem] = [.action("Edit Server…") { editServer(server, false) }]
-                if let command = server.connectCommand { items.append(.action("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) }) }
-                items.append(.action("Copy Address") { copy(server.host) })
-                return items
+            Button { editServer(server, false) } label: { Label("Edit", systemImage: "pencil") }.buttonStyle(QuietButton())
+        }
+        HStack(spacing: 8) {
+            if let command = server.connectCommand {
+                copyButton(server.kind == .ssh ? "SSH command" : "psql command", command)
             }
+            copyButton("Address", server.host)
         }
         facts {
             fact("Type", server.kind.label)
@@ -145,7 +146,7 @@ struct MapInspector: View {
 
     private func header(_ icon: some View, _ title: String, _ subtitle: String) -> some View {
         HStack(spacing: 10) {
-            icon.frame(width: 36, height: 36).background(Theme.raised, in: .rect(cornerRadius: 8))
+            icon.frame(width: 36, height: 36).background(Theme.well, in: .rect(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
                 Text(subtitle).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -167,8 +168,8 @@ struct MapInspector: View {
     private func facts(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 7, content: content)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background.opacity(0.5), in: .rect(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line) }
+            .background(Theme.well, in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.06)) }
     }
 
     private func fact(_ label: String, _ value: String, tone: Color? = nil) -> some View {
@@ -187,6 +188,22 @@ struct MapInspector: View {
             Spacer(minLength: 0)
         }
         .font(.system(size: 12))
+    }
+
+    private func copyButton(_ title: String, _ text: String) -> some View {
+        Button {
+            copy(text)
+            withAnimation(.easeOut(duration: 0.15)) { copied = title }
+            Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                withAnimation(.easeOut(duration: 0.15)) { if copied == title { copied = nil } }
+            }
+        } label: {
+            Label(copied == title ? "Copied" : title, systemImage: copied == title ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 12, weight: .medium))
+        }
+        .buttonStyle(QuietButton())
+        .help("Copy \(text)")
     }
 
     private func copy(_ text: String) {

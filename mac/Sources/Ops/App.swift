@@ -44,14 +44,76 @@ enum Theme {
     static let ok = Color(red: 0.3, green: 0.82, blue: 0.5)
     static let bad = Color(red: 1, green: 0.42, blue: 0.4)
     static let running = Color(red: 0.98, green: 0.78, blue: 0.35)
+    /// Map cards: a faint top-down sheen instead of a flat fill.
+    static let card = LinearGradient(colors: [Color(white: 0.11), Color(white: 0.065)], startPoint: .top, endPoint: .bottom)
+    static let well = Color.white.opacity(0.045)
+}
+
+extension View {
+    /// Liquid Glass on macOS 26 and later, frosted material before. Tinted dark so it stays
+    /// neutral and legible over the map.
+    @ViewBuilder func glass<S: InsettableShape>(in shape: S, tint: Double = 0.3, interactive: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            let base = Glass.regular.tint(.black.opacity(tint))
+            self.glassEffect(interactive ? base.interactive() : base, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .background(Color.black.opacity(tint), in: shape)
+                .overlay { shape.strokeBorder(Theme.line) }
+        }
+    }
+}
+
+/// A glass capsule of tabs; the selected one is a lighter pill that slides between them.
+struct GlassTabs<Value: Hashable>: View {
+    struct Item {
+        let value: Value
+        let title: String
+        let symbol: String
+        var key: KeyEquivalent? = nil
+    }
+
+    let items: [Item]
+    let selected: Value
+    let select: (Value) -> Void
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.value) { item in
+                let on = item.value == selected
+                Button { select(item.value) } label: {
+                    Label(item.title, systemImage: item.symbol)
+                        .font(.system(size: 12, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? Color.white : Theme.muted)
+                        .padding(.horizontal, 13).frame(height: 24)
+                        .background {
+                            if on {
+                                Capsule().fill(Color.white.opacity(0.14))
+                                    .overlay { Capsule().strokeBorder(Color.white.opacity(0.12)) }
+                                    .matchedGeometryEffect(id: "pill", in: pill)
+                            }
+                        }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(item.key.map { KeyboardShortcut($0) })
+                .help(item.key.map { "\(item.title) (⌘\($0.character))" } ?? item.title)
+            }
+        }
+        .padding(3)
+        .glass(in: .capsule)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: selected)
+    }
 }
 
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
-            .padding(.horizontal, 14).frame(height: 30)
-            .background(Color.white.opacity(configuration.isPressed ? 0.75 : 1), in: .rect(cornerRadius: 7))
+            .padding(.horizontal, 15).frame(height: 30)
+            .background(Color.white.opacity(configuration.isPressed ? 0.75 : 1), in: .capsule)
+            .shadow(color: .white.opacity(0.12), radius: 8)
             .opacity(enabled ? 1 : 0.4)
     }
 }
@@ -59,8 +121,8 @@ struct PrimaryButton: ButtonStyle {
 struct QuietButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-            .padding(.horizontal, 12).frame(height: 30)
-            .background(configuration.isPressed ? Color(white: 0.2) : Theme.raised, in: .rect(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line) }
+            .padding(.horizontal, 13).frame(height: 30)
+            .background(Color.white.opacity(configuration.isPressed ? 0.1 : 0), in: .capsule)
+            .glass(in: .capsule, tint: 0.15, interactive: true)
     }
 }

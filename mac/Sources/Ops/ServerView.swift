@@ -13,18 +13,20 @@ struct ServerView: View {
     @State private var savingNotebook = false
     @State private var projectEditor: ProjectEditRequest?
     @State private var removing: Project?
+    @State private var copied: String?
 
     enum Tab: String, CaseIterable { case overview = "Overview", terminal = "Terminal" }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(Theme.line).frame(height: 1)
             switch tab {
             case .overview: overview
             case .terminal: terminal
             }
         }
+        // Pinned to the top: without this a short terminal placeholder centred the whole page.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { if session.isLive { tab = .terminal } }
         // A connection started elsewhere (the map, the details panel) lands on the terminal.
         .onChange(of: session.phase) { _, phase in if phase == .connecting { tab = .terminal } }
@@ -45,30 +47,62 @@ struct ServerView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(server.name).font(.system(size: 18, weight: .semibold))
-                Text(server.host).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.muted).textSelection(.enabled)
+            Button { model.selection = AppModel.map } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }
+                .buttonStyle(QuietButton()).keyboardShortcut("[").help("Back to the map (⌘[)").accessibilityLabel("Back to the map")
+            Image(systemName: server.kind.symbol).font(.system(size: 15)).frame(width: 36, height: 36)
+                .background(Theme.well, in: .rect(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(server.name).font(.system(size: 17, weight: .semibold))
+                    status
+                }
+                Text(server.admin.map { "\($0.user)@\(server.host)" } ?? server.host)
+                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.muted).textSelection(.enabled)
             }
             .lineLimit(1)
-            Spacer()
-            Picker("View", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-            if session.isLive {
-                Button("Disconnect") { session.disconnect() }.buttonStyle(QuietButton())
-            } else if server.admin == nil {
-                Button("Add login") { edit(true) }.buttonStyle(PrimaryButton())
-            } else {
-                Button("Connect", action: connect).buttonStyle(PrimaryButton())
-            }
-            ActionMenu.more("More") {
-                var items: [MenuItem] = [.action("Edit…") { edit(false) }, .action("Copy Address") { copy(server.host) }]
-                if let command = server.connectCommand { items.append(.action("Copy \(server.kind == .ssh ? "SSH" : "psql") Command") { copy(command) }) }
-                if server.hostKeyPinned { items.append(.action("Forget Host Key…") { confirmingForget = true }) }
-                items += [.divider, .action("Remove…", destructive: true) { confirmingRemove = true }]
-                return items
+            .frame(maxWidth: 280, alignment: .leading)
+            Spacer(minLength: 16)
+            Button { edit(false) } label: { Label("Edit", systemImage: "pencil") }.buttonStyle(QuietButton())
+            primaryAction
+        }
+        // Centred on the page so they stay put while the buttons beside them change.
+        .overlay {
+            GlassTabs(items: [.init(value: Tab.overview, title: "Overview", symbol: "list.bullet.rectangle"),
+                              .init(value: Tab.terminal, title: "Terminal", symbol: "terminal")],
+                      selected: tab) { tab = $0 }
+        }
+        .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 14)
+    }
+
+    /// On the Terminal tab, Connect and Reconnect live in the terminal area instead.
+    @ViewBuilder private var primaryAction: some View {
+        if session.isLive {
+            Button { session.disconnect() } label: { Label("Disconnect", systemImage: "stop.fill") }.buttonStyle(QuietButton())
+        } else if session.phase == .connecting {
+            ProgressView().controlSize(.small)
+        } else if server.admin == nil {
+            Button("Add login") { edit(true) }.buttonStyle(PrimaryButton())
+        } else if tab == .overview {
+            Button(action: connect) { Label("Connect", systemImage: "terminal") }.buttonStyle(PrimaryButton())
+                .keyboardShortcut(.return, modifiers: .command).help("Connect (⌘↩)")
+        }
+    }
+
+    private var status: some View {
+        let (label, color): (String, Color) = switch session.phase {
+        case .running: ("Connected", Theme.ok)
+        case .connecting: ("Connecting", Theme.running)
+        case .ended(let message): (message == nil ? "Ended" : "Disconnected", message == nil ? Theme.muted : Theme.bad)
+        case .idle: ("", .clear)
+        }
+        return Group {
+            if !label.isEmpty {
+                HStack(spacing: 5) { Circle().fill(color).frame(width: 6, height: 6); Text(label) }
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(color)
+                    .padding(.horizontal, 8).frame(height: 20)
+                    .background(color.opacity(0.12), in: .capsule)
             }
         }
-        .padding(.horizontal, 22).padding(.vertical, 14)
     }
 
     private func connect() {
@@ -80,7 +114,12 @@ struct ServerView: View {
 
     private var overview: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 8) {
+                    if let command = server.connectCommand { copyButton(server.kind == .ssh ? "SSH command" : "psql command", command) }
+                    copyButton("Address", server.host)
+                    Spacer()
+                }
                 card("Access") {
                     row("Type", server.kind.label)
                     row("Your login", server.admin.map { "\($0.user) · port \($0.port) · \(server.kind == .ssh ? $0.auth.label : "Password")" } ?? "Not set")
@@ -109,6 +148,7 @@ struct ServerView: View {
                     ForEach(server.projects) { project in projectRow(project, last: project == server.projects.last) }
                 }
                 notebookCard
+                manageCard
             }
             .frame(maxWidth: 760, alignment: .leading).padding(22).frame(maxWidth: .infinity)
         }
@@ -134,13 +174,52 @@ struct ServerView: View {
             }
             TextEditor(text: Binding(get: { text }, set: { notebook = $0 }))
                 .font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden)
-                .padding(10).frame(minHeight: 160)
-                .background(Theme.panel, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line) }
+                .padding(12).frame(minHeight: 160)
+                .background(Theme.card, in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.08)) }
                 .accessibilityLabel("Server notebook")
             Text("Shared with Ops on every Mac. Don’t put passwords here; the login above is encrypted, this isn’t.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
+    }
+
+    private var manageCard: some View {
+        card("Manage") {
+            if server.kind == .ssh && server.hostKeyPinned {
+                manageRow("Forget host key", "Only if you reinstalled the server. The next connection trusts whatever key it presents.",
+                          button: "Forget…") { confirmingForget = true }
+            }
+            manageRow("Remove server", "Deletes its saved logins from Ops, on the web too. The machine itself isn’t touched.",
+                      button: "Remove…", destructive: true, last: true) { confirmingRemove = true }
+        }
+    }
+
+    private func manageRow(_ title: String, _ detail: String, button: String, destructive: Bool = false, last: Bool = false, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button(action: action) { Text(button).foregroundStyle(destructive ? Theme.bad : .white) }.buttonStyle(QuietButton())
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .overlay(alignment: .bottom) { line(last) }
+    }
+
+    private func copyButton(_ title: String, _ text: String) -> some View {
+        Button {
+            copy(text)
+            withAnimation(.easeOut(duration: 0.15)) { copied = title }
+            Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                withAnimation(.easeOut(duration: 0.15)) { if copied == title { copied = nil } }
+            }
+        } label: {
+            Label(copied == title ? "Copied" : "Copy \(title)", systemImage: copied == title ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 12, weight: .medium))
+        }
+        .buttonStyle(QuietButton()).help(text)
     }
 
     private func copy(_ text: String) {
@@ -157,8 +236,8 @@ struct ServerView: View {
             }
             VStack(alignment: .leading, spacing: 0, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.panel, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line) }
+                .background(Theme.card, in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.08)) }
         }
     }
 
@@ -192,12 +271,11 @@ struct ServerView: View {
                 HStack(spacing: 5) { Circle().fill(deploy.tone.color).frame(width: 6, height: 6); Text(deploy.statusLabel) }
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(deploy.tone.color)
             }
-            ActionMenu.more("Project actions") {
-                var items: [MenuItem] = [.action(project.entryId == nil ? "Add Details…" : "Edit…") { projectEditor = .init(server: server, project: project) }]
-                if let app = project.app { items.append(.link("Open in Ops", model.panel.appending(path: "apps/\(app)"))) }
-                if let repo = project.repoURL { items.append(.link("Open Repository", repo)) }
-                if project.entryId != nil { items += [.divider, .action("Remove…", destructive: true) { removing = project }] }
-                return items
+            HStack(spacing: 2) {
+                iconButton("pencil", project.entryId == nil ? "Add details" : "Edit") { projectEditor = .init(server: server, project: project) }
+                if let app = project.app { iconLink("arrow.up.right.square", "Open in Ops", model.panel.appending(path: "apps/\(app)")) }
+                if let repo = project.repoURL { iconLink("chevron.left.forwardslash.chevron.right", "Open repository", repo) }
+                if project.entryId != nil { iconButton("trash", "Remove") { removing = project } }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -207,35 +285,70 @@ struct ServerView: View {
         .help(project.notes)
     }
 
+    private func iconButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 26, height: 24).contentShape(.rect) }
+            .buttonStyle(.plain).foregroundStyle(Theme.muted).help(help).accessibilityLabel(help)
+    }
+
+    private func iconLink(_ symbol: String, _ help: String, _ url: URL) -> some View {
+        Link(destination: url) { Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 26, height: 24).contentShape(.rect) }
+            .foregroundStyle(Theme.muted).help(help).accessibilityLabel(help)
+    }
+
     // MARK: Terminal
 
     @ViewBuilder private var terminal: some View {
         switch session.phase {
         case .idle:
-            ContentUnavailableView {
-                Label(server.admin == nil ? "No login saved" : "Not connected", systemImage: "terminal")
-            } description: {
+            VStack(spacing: 14) {
+                Image(systemName: server.admin == nil ? "key" : "terminal").font(.system(size: 26, weight: .light)).foregroundStyle(Theme.muted)
+                    .frame(width: 64, height: 64).glass(in: .rect(cornerRadius: 18))
+                Text(server.admin == nil ? "No login saved" : "Ready to connect").font(.system(size: 17, weight: .semibold))
                 Text(server.admin == nil ? "Add your own login to open a terminal here. It’s kept apart from the deploy key."
                      : server.kind == .postgres ? "Opens psql as \(server.admin!.user)." : "Opens an SSH session as \(server.admin!.user).")
-            } actions: {
-                if server.admin == nil { Button("Add login") { edit(true) }.buttonStyle(PrimaryButton()) }
-                else { Button("Connect", action: connect).buttonStyle(PrimaryButton()) }
-            }
-        case .connecting:
-            ProgressView("Getting your login from Ops…").controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .running, .ended:
-            VStack(spacing: 0) {
-                TerminalPane(session: session).padding(10)
-                if case let .ended(message) = session.phase {
-                    HStack {
-                        Image(systemName: message == nil ? "checkmark.circle" : "exclamationmark.triangle.fill").foregroundStyle(message == nil ? Theme.muted : Theme.bad)
-                        Text(message ?? "Session ended.")
-                        Spacer()
-                        Button("Reconnect", action: connect).buttonStyle(QuietButton())
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: 340)
+                if server.admin == nil {
+                    Button("Add login") { edit(true) }.buttonStyle(PrimaryButton()).padding(.top, 4)
+                } else {
+                    Button(action: connect) { Label("Connect", systemImage: "terminal") }.buttonStyle(PrimaryButton())
+                        .keyboardShortcut(.return, modifiers: .command).padding(.top, 4)
+                    if let command = server.connectCommand {
+                        Text(command).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted.opacity(0.8))
+                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled).frame(maxWidth: 420)
                     }
-                    .padding(12).background(Theme.panel)
+                    Text("⌘↩ to connect").font(.system(size: 11)).foregroundStyle(Theme.muted.opacity(0.6))
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, 40)
+        case .connecting:
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.regular)
+                Text("Getting your login from Ops…").font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .running, .ended:
+            VStack(spacing: 10) {
+                TerminalPane(session: session)
+                    .padding(12)
+                    .background(Color(white: 0.04), in: .rect(cornerRadius: 14))
+                    .clipShape(.rect(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.08)) }
+                if case let .ended(message) = session.phase {
+                    HStack(spacing: 10) {
+                        Image(systemName: message == nil ? "checkmark.circle" : "exclamationmark.triangle.fill").foregroundStyle(message == nil ? Theme.muted : Theme.bad)
+                        Text(message ?? "Session ended.").font(.system(size: 12.5)).lineLimit(2)
+                        Spacer()
+                        Button { connect() } label: { Label("Reconnect", systemImage: "arrow.clockwise") }.buttonStyle(PrimaryButton())
+                            .keyboardShortcut(.return, modifiers: .command)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .glass(in: .capsule)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 16)
+            .animation(.easeOut(duration: 0.2), value: session.phase)
         }
     }
 }

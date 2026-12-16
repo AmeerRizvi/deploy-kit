@@ -76,7 +76,9 @@ struct MapCamera: Equatable {
 // MARK: - Map
 
 struct ServerMapView: View {
-    let search: String
+    @Binding var search: String
+    /// Height of the floating tab bar above the map.
+    var topInset: CGFloat = 0
     @EnvironmentObject private var model: AppModel
     @State private var camera = MapCamera()
     @State private var panStart: CGSize?
@@ -88,11 +90,12 @@ struct ServerMapView: View {
     @State private var serverEditor: EditorRequest?
     @State private var projectEditor: ProjectEditRequest?
 
-    private static let top: CGFloat = 64, bottom: CGFloat = 56, side: CGFloat = 28, inspectorWidth: CGFloat = 310
+    private var top: CGFloat { 64 + topInset }
+    private static let bottom: CGFloat = 56, side: CGFloat = 28, inspectorWidth: CGFloat = 310
 
     var body: some View {
         GeometryReader { geo in
-            let layout = MapLayout(model.servers, viewport: CGSize(width: geo.size.width - Self.side * 2, height: geo.size.height - Self.top - Self.bottom))
+            let layout = MapLayout(model.servers, viewport: CGSize(width: geo.size.width - Self.side * 2, height: geo.size.height - top - Self.bottom))
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     MapBackdrop(camera: camera)
@@ -122,7 +125,7 @@ struct ServerMapView: View {
                                      editServer: { serverEditor = .init(server: $0, addingLogin: $1) },
                                      editProject: { projectEditor = .init(server: $0, project: $1) })
                             .frame(width: Self.inspectorWidth)
-                            .padding(.top, Self.top).padding(.bottom, Self.bottom).padding(.trailing, 14)
+                            .padding(.top, top).padding(.bottom, Self.bottom).padding(.trailing, 14)
                     }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -133,7 +136,9 @@ struct ServerMapView: View {
             .onAppear { viewport = geo.size; fit(layout, animated: false) }
             .onChange(of: geo.size) { viewport = geo.size; if !userMoved { fit(layout, animated: false) } }
             .onChange(of: model.servers.count) { if !userMoved { fit(layout, animated: true) } }
-            .onChange(of: inspected) { if let inspected, resolve(inspected) == nil { self.inspected = nil } }
+            .onChange(of: inspected) {
+                if let inspected, resolve(inspected) == nil { self.inspected = nil } else { reveal(inspected, layout) }
+            }
         }
         .background(Theme.background)
         .animation(.easeOut(duration: 0.18), value: inspected)
@@ -144,13 +149,28 @@ struct ServerMapView: View {
     // MARK: Camera
 
     private var visible: CGRect {
-        CGRect(x: Self.side, y: Self.top, width: max(1, viewport.width - Self.side * 2), height: max(1, viewport.height - Self.top - Self.bottom))
+        CGRect(x: Self.side, y: top, width: max(1, viewport.width - Self.side * 2), height: max(1, viewport.height - top - Self.bottom))
     }
 
     private func fit(_ layout: MapLayout, animated: Bool) {
         let next = MapCamera.fitting(layout.size, in: visible)
         if animated { withAnimation(.easeOut(duration: 0.25)) { camera = next } } else { camera = next }
         userMoved = false
+    }
+
+    /// Slides the map so the card being inspected isn't hidden under the details panel.
+    private func reveal(_ item: MapItem?, _ layout: MapLayout) {
+        guard let item else { return }
+        let id: String = switch item { case .server(let id), .project(let id, _): id }
+        guard let frame = layout.frames[id] else { return }
+        let panelLeft = viewport.width - Self.inspectorWidth - 14 - 20
+        let right = frame.maxX * camera.scale + camera.pan.width
+        let left = frame.minX * camera.scale + camera.pan.width
+        guard right > panelLeft else { return }
+        let shift = min(right - panelLeft, max(0, left - Self.side))
+        guard shift > 0 else { return }
+        userMoved = true
+        withAnimation(.easeOut(duration: 0.3)) { camera.pan.width -= shift }
     }
 
     private func zoomStep(_ factor: CGFloat) {
@@ -185,7 +205,7 @@ struct ServerMapView: View {
     /// Scrolling over the details panel is left to the panel.
     private func handleScroll(_ event: NSEvent, at point: CGPoint) -> Bool {
         if inspected != nil, point.x > viewport.width - Self.inspectorWidth - 28 { return false }
-        guard point.y > Self.top - 8, point.y < viewport.height - Self.bottom + 8 else { return false }
+        guard point.y > top - 8, point.y < viewport.height - Self.bottom + 8 else { return false }
         userMoved = true
         let wantsZoom = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) || !event.hasPreciseScrollingDeltas
         if wantsZoom {
@@ -221,10 +241,12 @@ struct ServerMapView: View {
             let projects = model.servers.reduce(0) { $0 + $1.projects.count }
             Text("\(model.servers.count) servers · \(projects) projects").font(.system(size: 12)).foregroundStyle(Theme.muted)
             Spacer()
+            MapSearchField(text: $search)
             Button { serverEditor = .init(server: nil) } label: { Label("Add Server", systemImage: "plus") }.buttonStyle(PrimaryButton())
+                .keyboardShortcut("n").help("Add server (⌘N)")
         }
-        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 10)
-        .background(LinearGradient(colors: [Theme.background, Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+        .padding(.horizontal, 22).padding(.top, 16 + topInset).padding(.bottom, 18)
+        .background(LinearGradient(colors: [Theme.background, Theme.background.opacity(0.85), Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
     }
 
     private func bottomBar(_ layout: MapLayout) -> some View {
@@ -239,9 +261,8 @@ struct ServerMapView: View {
                 barButton("arrow.up.left.and.arrow.down.right", "Fit everything") { fit(layout, animated: true) }.keyboardShortcut("0")
                 barButton("arrow.clockwise", "Refresh") { Task { await model.refresh() } }
             }
-            .padding(4)
-            .background(Theme.panel, in: .rect(cornerRadius: 9))
-            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line) }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .glass(in: .capsule)
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
     }
@@ -249,6 +270,27 @@ struct ServerMapView: View {
     private func barButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 22).contentShape(.rect) }
             .buttonStyle(.plain).help(help).accessibilityLabel(help)
+    }
+}
+
+private struct MapSearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
+            TextField("Find a server or project", text: $text).textFieldStyle(.plain).font(.system(size: 12)).focused($focused)
+                .onExitCommand { text = ""; focused = false }
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
+                    .buttonStyle(.plain).help("Clear search").accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12).frame(width: 250, height: 30)
+        .glass(in: .capsule)
+        .overlay { if focused { Capsule().strokeBorder(Color.white.opacity(0.3)) } }
+        .background { Button("") { focused = true }.keyboardShortcut("f").opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
     }
 }
 
@@ -353,6 +395,10 @@ private struct ServerCard: View {
     /// When the search names the server itself, all its projects stay lit.
     private var serverNamed: Bool { !search.isEmpty && [server.name, server.host].contains { $0.localizedCaseInsensitiveContains(search) } }
     private var selected: Bool { inspected == .server(server.id) }
+    @State private var hovering = false
+
+    /// One short problem to flag on the card, if any.
+    private var alert: String? { server.billing?.badge() ?? (server.hasFailedDeploy ? "Deploy failed" : nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -369,8 +415,15 @@ private struct ServerCard: View {
             }
             Spacer(minLength: 0)
         }
-        .background(Theme.panel, in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Color.white.opacity(0.7) : server.needsAttention ? Theme.bad.opacity(0.45) : Theme.line) }
+        .background(Theme.card, in: .rect(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(selected ? Color.white.opacity(0.55) : hovering ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
+        }
+        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+        .shadow(color: selected ? .white.opacity(0.1) : .clear, radius: 14)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .opacity(matched ? 1 : 0.25)
         .animation(.easeOut(duration: 0.15), value: matched)
     }
@@ -379,21 +432,32 @@ private struct ServerCard: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 9) {
                 Image(systemName: server.kind.symbol).font(.system(size: 12)).frame(width: 26, height: 26)
-                    .background(Theme.raised, in: .rect(cornerRadius: 6))
+                    .background(Theme.well, in: .rect(cornerRadius: 7))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                     Text(server.admin.map { "\($0.user)@\(server.host)" } ?? server.host)
                         .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
-                if live { Circle().fill(Theme.ok).frame(width: 7, height: 7).help("Terminal connected") }
+                if live {
+                    Circle().fill(Theme.ok).frame(width: 6, height: 6).shadow(color: Theme.ok.opacity(0.8), radius: 3)
+                        .help("Terminal connected").accessibilityLabel("Terminal connected")
+                }
             }
             HStack(spacing: 6) {
-                Text("\(server.projects.count) \(server.kind == .postgres ? "databases" : "projects")")
-                Text("·")
+                Text("\(server.projects.count) \(server.kind == .postgres ? (server.projects.count == 1 ? "database" : "databases") : (server.projects.count == 1 ? "project" : "projects"))")
+                Text("·").foregroundStyle(Theme.muted.opacity(0.5))
                 Text(server.admin?.auth.label ?? "No login")
-                if let badge = server.billing?.badge() { Text(badge).foregroundStyle(Theme.bad).fontWeight(.medium) }
-                else if server.hasFailedDeploy { Text("Deploy failed").foregroundStyle(Theme.bad).fontWeight(.medium) }
+                Spacer(minLength: 0)
+                if let alert {
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 8.5))
+                        Text(alert)
+                    }
+                    .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Theme.bad)
+                    .padding(.horizontal, 6).frame(height: 16)
+                    .background(Theme.bad.opacity(0.12), in: .capsule)
+                }
             }
             .font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
         }
@@ -411,22 +475,24 @@ private struct ProjectRow: View {
     let last: Bool
     let selected: Bool
     let dimmed: Bool
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
             // The branch from the server down to this project.
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(Theme.line).frame(width: 1, height: last ? MapLayout.row / 2 : MapLayout.row)
-                Rectangle().fill(Theme.line).frame(width: 9, height: 1).offset(y: MapLayout.row / 2)
+                Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1, height: last ? MapLayout.row / 2 : MapLayout.row)
+                Rectangle().fill(Color.white.opacity(0.07)).frame(width: 9, height: 1).offset(y: MapLayout.row / 2)
             }
             .frame(width: 10, height: MapLayout.row, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                 HStack(spacing: 4) {
                     Circle().fill(tone).frame(width: 5, height: 5)
-                    Text(status).foregroundStyle(tone == Theme.muted ? Theme.muted : tone)
+                    // Only problems are coloured; healthy rows stay quiet.
+                    Text(status).foregroundStyle(tone == Theme.bad || tone == Theme.running ? tone : Color(white: 0.78))
                     if !project.location.isEmpty {
-                        Text(project.url?.host() ?? project.location).foregroundStyle(Theme.muted).truncationMode(.middle)
+                        Text(project.url?.host() ?? project.location).foregroundStyle(Theme.muted.opacity(0.85)).truncationMode(.middle)
                     }
                 }
                 .font(.system(size: 9.5)).lineLimit(1)
@@ -435,8 +501,12 @@ private struct ProjectRow: View {
         }
         .padding(.leading, 22).padding(.trailing, 8)
         .frame(height: MapLayout.row)
-        .background(selected ? Color.white.opacity(0.08) : .clear)
+        .background {
+            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(selected ? 0.09 : hovering ? 0.045 : 0))
+                .padding(.horizontal, 6).padding(.vertical, 1)
+        }
         .contentShape(.rect)
+        .onHover { hovering = $0 }
         .opacity(dimmed ? 0.3 : 1)
     }
 

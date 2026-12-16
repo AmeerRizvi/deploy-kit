@@ -178,7 +178,7 @@ struct RunnersView: View {
                 }
             }
         }
-        .padding(.top, 36)
+        .padding(.top, 18)
         .task {
             while !Task.isCancelled {
                 await store.refresh()

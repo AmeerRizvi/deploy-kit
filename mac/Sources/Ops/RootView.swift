@@ -12,6 +12,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var editor: EditorRequest?
     @State private var search = ""
+    @State private var lastInfrastructure: String? = AppModel.map
+    private static let barHeight: CGFloat = 38
 
     var body: some View {
         Group {
@@ -23,15 +25,16 @@ struct RootView: View {
         } message: { Text(model.error ?? "") }
     }
 
+    private var onRunners: Bool { model.selection == AppModel.runners }
+
     private func console(_ login: String) -> some View {
-        NavigationSplitView {
-            sidebar(login).navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
-        } detail: {
+        let onMap = model.selection == AppModel.map && model.loaded && !model.servers.isEmpty
+        return ZStack(alignment: .top) {
             Group {
-                if model.selection == AppModel.runners {
+                if onRunners {
                     RunnersView()
                 } else if model.selection == AppModel.map && (model.loaded && !model.servers.isEmpty) {
-                    ServerMapView(search: search)
+                    ServerMapView(search: $search, topInset: Self.barHeight)
                 } else if let server = model.servers.first(where: { $0.id == model.selection }) {
                     ServerView(server: server, session: model.session(for: server), edit: { editor = .init(server: server, addingLogin: $0) }).id(server.id)
                 } else if model.loaded {
@@ -49,9 +52,13 @@ struct RootView: View {
                 } else { ProgressView().controlSize(.small) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background)
-            .ignoresSafeArea(edges: .top)
+            // The map runs under the floating tab bar; other screens start below it.
+            .padding(.top, onMap ? 0 : Self.barHeight)
+            tabBar(login)
         }
+        .background(Theme.background)
+        .ignoresSafeArea(edges: .top)
+        .onChange(of: model.selection) { _, selection in if selection != AppModel.runners { lastInfrastructure = selection } }
         .sheet(item: $editor) { ServerEditor(server: $0.server, addingLogin: $0.addingLogin) }
         // Restarts when the app comes forward, so data is fresh the moment you look at it.
         .task(id: scenePhase) {
@@ -63,71 +70,54 @@ struct RootView: View {
         }
     }
 
-    private var shown: [Server] {
-        model.servers.filter { $0.matches(search) }
-    }
-
-    private func sidebar(_ login: String) -> some View {
-        List(selection: $model.selection) {
-            Label {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Overview").font(.system(size: 13, weight: .medium))
-                    Text("Servers and what runs on them").font(.system(size: 11)).foregroundStyle(Theme.muted)
-                }
-            } icon: { Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Theme.muted) }
-                .padding(.vertical, 3)
-                .tag(AppModel.map)
-            RunnersSidebarRow().tag(AppModel.runners)
-            Section("Servers") {
-                ForEach(shown) { server in
-                    HStack(spacing: 10) {
-                        Image(systemName: server.kind.symbol).foregroundStyle(Theme.muted).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(server.name).font(.system(size: 13, weight: .medium))
-                            Text(server.admin.map { "\($0.user)@\(server.host)" } ?? server.host).font(.system(size: 11)).foregroundStyle(Theme.muted).truncationMode(.middle)
-                        }
-                        .lineLimit(1)
-                        Spacer(minLength: 0)
-                        if server.needsAttention {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.bad)
-                                .help(server.billing?.needsAttention == true ? "Billing: \(server.billing!.dateText() ?? "")" : "An app’s last deploy didn’t succeed")
-                        }
-                        if model.liveIDs.contains(server.id) {
-                            Circle().fill(Theme.ok).frame(width: 7, height: 7).help("Terminal connected").accessibilityLabel("Terminal connected")
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .tag(server.id)
-                }
+    /// Sits in the title bar beside the window buttons, which are centred 14 points down.
+    private func tabBar(_ login: String) -> some View {
+        ZStack {
+            GlassTabs(items: [.init(value: false, title: "Infrastructure", symbol: "server.rack", key: "1"),
+                              .init(value: true, title: "Runners", symbol: "shippingbox", key: "2")],
+                      selected: onRunners) { runners in
+                if runners { model.selection = AppModel.runners } else { showInfrastructure() }
             }
-        }
-        .searchable(text: $search, placement: .sidebar, prompt: "Find a server or project")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                Spacer()
                 if model.loaded, let offline = model.offline {
                     Label("Can’t reach Ops", systemImage: "wifi.slash").font(.system(size: 11)).foregroundStyle(Theme.running).help(offline)
                 }
-                HStack {
-                    ActionMenu(items: {
-                        [.link("Open Ops on the web", model.panel),
-                         .divider,
-                         .action("Sign Out") { Task { await model.signOut() } }]
-                    }) {
-                        HStack(spacing: 4) {
-                            Label(login.isEmpty ? "Account" : login, systemImage: "person.crop.circle")
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-                        }
-                        .foregroundStyle(.primary)
+                ActionMenu(items: {
+                    [.link("Open Ops on the web", model.panel),
+                     .divider,
+                     .action("Sign Out") { Task { await model.signOut() } }]
+                }) {
+                    HStack(spacing: 4) {
+                        Label(login.isEmpty ? "Account" : login, systemImage: "person.crop.circle").font(.system(size: 12))
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                     }
-                    Spacer()
-                    Button { editor = .init(server: nil) } label: { Image(systemName: "plus") }
-                        .buttonStyle(.borderless).keyboardShortcut("n").help("Add server").accessibilityLabel("Add server")
+                    .foregroundStyle(Theme.muted)
                 }
+                .fixedSize()
             }
-            .padding(12)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+            .padding(.trailing, 16)
+        }
+        .frame(height: 28)
+        .padding(.top, 1).padding(.bottom, Self.barHeight - 29)
+        .background(WindowDragArea())
+    }
+
+    /// From Runners, returns to the map or server you left; from a server, goes back to the map.
+    private func showInfrastructure() {
+        if onRunners, let last = lastInfrastructure, model.servers.contains(where: { $0.id == last }) {
+            model.selection = last
+        } else {
+            model.selection = AppModel.map
         }
     }
+}
+
+/// Lets the custom title bar move the window like a real one.
+private struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView { override var mouseDownCanMoveWindow: Bool { true } }
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 struct SignInView: View {
@@ -154,21 +144,5 @@ struct SignInView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Watches the runner store on its own, so runner updates redraw this row and not the window.
-private struct RunnersSidebarRow: View {
-    @EnvironmentObject private var runners: RunnerStore
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Runners").font(.system(size: 13, weight: .medium))
-                Text(runners.loaded ? "\(runners.onlineCount) of \(runners.rows.count) running on this Mac" : "Build machines on this Mac")
-                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
-            }
-        } icon: { Image(systemName: "shippingbox").foregroundStyle(Theme.muted) }
-            .padding(.vertical, 3)
     }
 }

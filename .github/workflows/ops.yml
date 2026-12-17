@@ -66,8 +66,10 @@ jobs:
           [[ -z "$TAG" || "$TAG" =~ ^[A-Za-z0-9_.-]+$ ]]
           owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           echo "image=ghcr.io/$owner/$APP:${TAG:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      # Registry logins (here and in ops-run.ts's fallback pull) use this throwaway config,
+      # so headless macOS runners never touch the locked login Keychain.
       - name: Initialize temporary Docker credentials
-        if: fromJSON(steps.config.outputs.profile).kind == 'container' && inputs.tag == ''
+        if: fromJSON(steps.config.outputs.profile).kind == 'container'
         shell: bash
         run: |
           umask 077

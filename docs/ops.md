@@ -218,6 +218,7 @@ The allowed subject looks like `repo:<owner>@<owner-id>/<repo>@<repo-id>:environ
 | Rolled back after `compose up` | The new version didn't become healthy in time | Read the "Logs from the failed release" group in the job log |
 | `Migration failed; the running release was not touched` | The migration command failed | Fix the migration; nothing was changed on the server |
 | The job stays queued | The Mac runner is offline | Tell the Ops owner |
+| `Cannot connect to the Docker daemon` in the buildx step | Docker Desktop isn't running on the Mac runner | Tell the Ops owner, then re-run the failed job |
 
 ## Rules for coding agents
 

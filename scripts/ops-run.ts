@@ -22,7 +22,9 @@ if(mode==='build-static'){
  const config=join(dir,'config');
  const ssh=(command:string,input?:string|Uint8Array)=>run(['ssh','-F',config,'target',command],input);
  try{
-  await writeFile(join(dir,'key'),s.privateKey+'\n',{mode:0o600});await writeFile(join(dir,'known_hosts'),s.knownHosts+'\n',{mode:0o600});
+  // Browser forms can store a multiline OpenSSH key with CRLF line endings.
+  await writeFile(join(dir,'key'),s.privateKey.replace(/\r\n/g,'\n')+'\n',{mode:0o600});
+  await writeFile(join(dir,'known_hosts'),s.knownHosts.replace(/\r\n/g,'\n')+'\n',{mode:0o600});
   await writeFile(config,`Host target\n HostName ${s.host}\n User ${s.user}\n Port ${s.port}\n IdentityFile ${JSON.stringify(join(dir,'key'))}\n IdentitiesOnly yes\n UserKnownHostsFile ${JSON.stringify(join(dir,'known_hosts'))}\n StrictHostKeyChecking yes\n BatchMode yes\n ServerAliveInterval 15\n ServerAliveCountMax 8\n`,{mode:0o600});
   await ssh('true');
   if(mode==='deploy-static'){

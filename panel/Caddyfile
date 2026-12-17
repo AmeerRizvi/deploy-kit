@@ -44,6 +44,29 @@ ops.joyboy.work {
         header X-Content-Type-Options nosniff
         file_server
     }
+    # Public docs for app repositories, published by docs/publish.sh.
+    handle /docs {
+        root * /opt/ops-docs/current
+        rewrite * /index.html
+        header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        file_server
+    }
+    handle /docs/ {
+        redir * /docs 301
+    }
+    handle /docs/docs.js {
+        root * /opt/ops-docs/current
+        rewrite * /docs.js
+        header X-Content-Type-Options nosniff
+        file_server
+    }
+    handle /docs.md {
+        root * /opt/ops-docs/current
+        rewrite * /ops.md
+        header Content-Type "text/markdown; charset=utf-8"
+        header X-Content-Type-Options nosniff
+        file_server
+    }
     handle {
         reverse_proxy 127.0.0.1:8080
     }
